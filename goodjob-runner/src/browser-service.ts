@@ -54,7 +54,12 @@ export function browserExecutablePath(environment: NodeJS.ProcessEnv = process.e
     ...(process.platform === "darwin" ? ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"] : []),
     ...(process.platform === "win32" ? [
       path.join(environment.PROGRAMFILES || "", "Google", "Chrome", "Application", "chrome.exe"),
-      path.join(environment["PROGRAMFILES(X86)"] || "", "Google", "Chrome", "Application", "chrome.exe")
+      path.join(environment["PROGRAMFILES(X86)"] || "", "Google", "Chrome", "Application", "chrome.exe"),
+      path.join(environment.LOCALAPPDATA || "", "Google", "Chrome", "Application", "chrome.exe"),
+      // Edge 与 Chrome 同为 Chromium 内核，CDP 完全兼容；Windows 机器普遍预装 Edge
+      path.join(environment["PROGRAMFILES(X86)"] || "", "Microsoft", "Edge", "Application", "msedge.exe"),
+      path.join(environment.PROGRAMFILES || "", "Microsoft", "Edge", "Application", "msedge.exe"),
+      path.join(environment.LOCALAPPDATA || "", "Microsoft", "Edge", "Application", "msedge.exe")
     ] : []),
     ...fromPath
   ].filter(Boolean);

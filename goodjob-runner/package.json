@@ -14,7 +14,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "start": "node dist/cli.js start",
-    "test": "NODE_ENV=test tsx src/runner-test.ts"
+    "test": "node ../scripts/run-with-env.mjs NODE_ENV=test tsx src/runner-test.ts"
   },
   "devDependencies": {
     "@types/node": "^22.10.2",

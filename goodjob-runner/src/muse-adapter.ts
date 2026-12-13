@@ -4,7 +4,7 @@ import { homedir, tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { promisify } from "node:util";
 import { realpath } from "node:fs/promises";
-import { spawn } from "node:child_process";
+import { spawnCliProcess } from "./cli-spawn.js";
 import readline from "node:readline";
 import type { ClaimedTask, TaskEventInput } from "./types.js";
 
@@ -362,7 +362,7 @@ export async function executeMuseTask(task: ClaimedTask, options: MuseExecutionO
     prompt: usePromptFile ? undefined : taskBody
   });
 
-  const child = spawn(binary, args, {
+  const child = spawnCliProcess(binary, args, {
     cwd: workspace,
     shell: false,
     stdio: ["ignore", "pipe", "pipe"],

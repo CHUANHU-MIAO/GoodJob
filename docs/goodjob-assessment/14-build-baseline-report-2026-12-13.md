@@ -85,3 +85,17 @@ frontend 的 Globe 依赖链（`frontend/src/planet.ts` 等使用 `globe.gl`/`th
 | `docs/goodjob-assessment/14-build-baseline-report-2026-12-13.md` | 新增本报告 |
 
 未修改：backend/src、frontend/src、frontend/index.html、deploy/、各 workspace 源码与测试脚本。未 git commit/push（由主控统一提交）。
+
+## 8. 缺陷修复记录（2026-12-13 下午，主控执行）
+
+§5 分级的全部问题已处置完毕：
+
+| 缺陷 | 处置 | 结果 |
+| --- | --- | --- |
+| 前端 self-test 正则漂移（§5 代码缺陷） | `frontend/src/self-test.ts:2078` 正则更新：2026-11-22 源码加入 `duplicateHint \|\|` 前缀（查重提示移回后端），断言正则同步兼容该前缀，断言意图（终态失败必须清任务号）不变 | ✅ self-test 174 项断言全部通过 |
+| backend excel-imports 缺 Agent 操作契约（§5 代码缺陷） | `backend/src/agent-api-contracts.ts`：注册 `POST /api/lead-finder/excel-imports` 契约（filename ≤160 字符 + contentBase64 ≤20MB，与路由 zod 校验一致），并在 completionFor 的 createPaths 补 `["task.id"]` 完成证据路径 | ✅ agent-api-contracts-test 通过（broadWritesBlocked/riskAndAuthorizationEnforced 等全绿） |
+| npm script 跨平台（§6 建议项 1） | 不引入 cross-env：复用仓库既有 `scripts/run-with-env.mjs`（backend 已全面使用），改写 `goodjob-runner/package.json` 与 `integration-worker/package.json` 的 test 脚本 | ✅ integration-worker 12 用例经 `npm run test` 全部通过 |
+| local-runner spawn EFTYPE（§5 环境阻断） | 新增 `goodjob-runner/src/cli-spawn.ts`：Windows 下对 `.mjs/.cjs/.js` 脚本用当前 Node 包装 spawn（POSIX shebang 行为不变），workbuddy/codex/muse 三个适配器统一改用 | ✅ 三个适配器的端到端假 CLI 全部跑通；npm script 层修复后测试正常推进 |
+| local-runner 浏览器 e2e（新发现环境阻断） | `browser-service.ts:62` Windows 检测列表补充 LOCALAPPDATA Chrome 与 Microsoft Edge（Chromium 内核、CDP 兼容）。但本机实测 Edge 的 CDP 端口 TCP 层即 ETIMEDOUT（netstat 显示监听、Node/原始 TCP 均无法连接，非沙箱复现一致，疑为 WorkBuddy 运行环境网络过滤或 Edge AppContainer 隔离） | ⚠️ 本机阻断：runner-test 在浏览器 e2e 处失败；需要可被外部进程连接的 Chrome/Chromium 的环境（服务器/WSL2）验证。适配器与参数解析等前置测试已全部通过 |
+
+构建验收（修复后）：goodjob-runner `tsc -p` ✅、backend `tsc -p` ✅、frontend `tsc -b` + vite build ✅。

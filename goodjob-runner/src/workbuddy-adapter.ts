@@ -1,10 +1,11 @@
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { realpath } from "node:fs/promises";
 import { platform as osPlatform } from "node:os";
 import { join } from "node:path";
 import readline from "node:readline";
 import type { ClaimedTask, TaskEventInput } from "./types.js";
+import { spawnCliProcess } from "./cli-spawn.js";
 
 const MAX_RESULT_BYTES = 200_000;
 const MAX_EVENT_OUTPUT = 700;
@@ -343,7 +344,7 @@ export async function executeWorkbuddyTask(task: ClaimedTask, options: WorkBuddy
   const skillDirs = workbuddySkillDirs(workspace);
   const childEnv = workbuddyProcessEnvironment();
   if (skillDirs) childEnv.CODEBUDDY_SESSION_SKILL_DIRS = skillDirs;
-  const child = spawn(binary, args, {
+  const child = spawnCliProcess(binary, args, {
     cwd: workspace,
     shell: false,
     stdio: ["pipe", "pipe", "pipe"],

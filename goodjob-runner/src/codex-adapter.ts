@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { spawnCliProcess } from "./cli-spawn.js";
 import { delimiter, dirname, join } from "node:path";
 import { existsSync, realpathSync } from "node:fs";
 import { realpath } from "node:fs/promises";
@@ -234,7 +234,7 @@ export async function executeCodexTask(task: ClaimedTask, options: CodexExecutio
     "--sandbox", task.executionMode === "workspace_write" ? "workspace-write" : "read-only",
     "--skip-git-repo-check", "--json", "--color", "never", "--ephemeral", "-"
   ];
-  const child = spawn(binary, args, {
+  const child = spawnCliProcess(binary, args, {
     cwd: workspace,
     shell: false,
     stdio: ["pipe", "pipe", "pipe"],
