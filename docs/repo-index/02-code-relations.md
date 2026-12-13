@@ -24,14 +24,14 @@
 | # | 文件（routes/） | 端点数 | 前缀 | 职责 |
 |---|---|---|---|---|
 | ~~1~~ | ~~communication.ts~~ | ~~27~~ | ~~`/api/whatsapp/*`、`/api/wecom/*`、`/api/wecom-command/*`~~ | **批次4 已删除**（28 端点，21号评估4.3批准整体退出；即刻沟通与企业微信回调/指令绑定随模块退出） |
-| 2 | prospect-list.ts | 30 | `/api/prospect-list/*` | 搜客清单：候选详情、资格评估（ICP/渠道/可联性）、身份引导、网站探测、触点与回信、开发信发送 |
+| 2 | prospect-list.ts | 29 | `/api/prospect-list/*` | 搜客清单：候选详情、资格评估（ICP/渠道/可联性）、身份引导、网站探测、触点与回信、开发信发送 |
 | 3 | system.ts | 27 | `/api/health`、`/api/system-settings`、`/api/system/database-*`、`/api/admin/updates/*`、`/api/company-profile`、`/api/exchange-rates/today` | 健康检查、系统设置、数据库备份/导入/维护、在线升级镜像 |
 | 4 | mail.ts | 38 | `/api/mail-center/*`、`/api/outbound-emails`、`/api/sender-mailboxes`、`/api/email/track/*`、`/api/development-email/*`、`/api/profile/*` | 邮件中心（多账户收发/同步）、开发信起草与发送、发件邮箱池、打开/点击追踪、个人邮箱绑定 |
 | 5 | auth.ts | 11 | `/api/auth/*`、`/api/profile` | 登录（含本地登录、MFA 注册/验证）、登出、个人资料/主题/密码 |
 | 6 | outreach.ts | 26 | `/api/outreach-plans`、`/api/prospect-outreach-batches`、`/api/auto-flow/*`、`/api/outreach-journey/*` | 发信方案、搜客发信批次（含 approve）、自动流获客、触达旅程 |
 | 7 | deals.ts | 16 | `/api/deals`、`/api/deal-recommendations/*` | 商机 CRUD、阶段推进、包装方案关联、成交/输单、海关单据生成 |
 | 8 | workspace.ts | 61 | `/api/todos`、`/api/memos`、`/api/reminders`、`/api/plan-tasks|templates`、`/api/problems|competitors|case-studies|peers`、`/api/daily-reports`、`/api/internal-messages` | 协作工作台：待办/备忘/提醒/计划/问题/同行/案例/日报/站内信 |
-| 9 | iam.ts | 59→~39 | `/api/v1/*`（members、roles、organization-units、approval-*）、`/api/accounts`、`/api/access-control/overview` | 账号、角色、组织单元、临时授权、审批流实例/任务（批次2移除 `/api/platform/v1/*` 平台租户与运维端点） |
+| 9 | iam.ts | 59→45 | `/api/v1/*`（members、roles、organization-units、approval-*）、`/api/accounts`、`/api/access-control/overview` | 账号、角色、组织单元、临时授权、审批流实例/任务（批次2移除 `/api/platform/v1/*` 平台租户与运维端点） |
 | 10 | customers.ts | 25 | `/api/customers`、`/api/suppliers`、`/api/customers/intake/*`、`/api/customer-intelligence/*`、`/api/import-export/*` | 客户/供应商 CRUD、认领与释放、进门件解析（OCR）、客户情报建议、导入导出 |
 | 11 | ai-engine.ts | 8 | `/api/ai-engine/*`、`/api/ai-background-research`、`/api/tender-daily/*` | 本机 CLI AI 引擎 acquire/任务查询、设置、后台研究、招标日报 |
 | 12 | leads.ts | 18 | `/api/leads`、`/api/website-leads`、`/api/leads/:id/*` | 线索 CRUD、分派（单个/批量）、活动、转商机、发信、社交触达、网站线索进入 |
@@ -42,12 +42,12 @@
 | 17 | kb.ts | 15 | `/api/kb/training/*` | 知识库训练：抽取、运行、候选评审/发布/撤销、知识库条目 |
 | 18 | exchange.ts | 8 | `/api/exchange/*` | 对接中心：外部对接端点、出站发送、入站 webhook、消息列表 |
 | ~~19~~ | knowledge-exams.ts | ~~34~~ | — | **批次3移除**：混合路由文件删除；其中 11 个 `/api/knowledge/*` 知识治理端点逐字迁入新文件 knowledge-governance.ts（挂载路径不变），29 个考试端点随处置删除 |
-| 19a | knowledge-governance.ts | 11 | `/api/knowledge/*` | 知识资产治理、词汇表（批次3 由 knowledge-exams.ts 拆出，端点逐字搬迁） |
+| 19a | knowledge-governance.ts | 13 | `/api/knowledge/*` | 知识资产治理、词汇表（批次3 由 knowledge-exams.ts 拆出，端点逐字搬迁；2026-12-13 CLI 校正 11→13） |
 | 20 | trade-documents.ts | 39 | `/api/trade-documents`、`/api/trade-document-imports`、`/api/trade-document-templates|recognition-templates`、`/api/document-assets|defaults`、`/api/quote-history`、`/api/customs-documents/export` | 贸易单据（PI/CI 等）全流程：导入识别、模板、审批、导出 xlsx/PDF、信头/签名/印章资产 |
 | 21 | packaging-plans.ts | 4 | `/api/packaging-plans` | 包装方案 CRUD 与批量删除 |
-| 22 | tools.ts | 29 | `/api/tools/*`（ocr、products、shipments、logs、ai-config） | OCR 批次/任务、产品目录、发货跟踪与 OCR、系统日志、AI 配置 |
+| 22 | tools.ts | 28 | `/api/tools/*`（ocr、products、shipments、logs、ai-config） | OCR 批次/任务、产品目录、发货跟踪与 OCR、系统日志、AI 配置 |
 | 23 | organizations.ts | 8 | `/api/organization-identity-conflicts`、`/api/organizations/:id/identity-profile|aliases`、`/api/organization-relations`、`/api/tools/website-opportunities|website-scrape` | 组织强身份/别名/关系、冲突评审、网站机会与抓取 |
-| 24 | agent.ts | 54 | `/api/agent/*` | AI Agent 全家桶（详见第 3 节）：plan/execute/missions/triggers/skills/knowledge/memories/governance/resources；批次3 移除 customer-maintenance/sales-* 组 12 端点 |
+| 24 | agent.ts | 49 | `/api/agent/*` | AI Agent 全家桶（详见第 3 节）：plan/execute/missions/triggers/skills/knowledge/memories/governance/resources；批次3 移除 customer-maintenance/sales-* 组端点 |
 | 25 | orders.ts | 14 | `/api/orders`、`/api/orders/:id/*` | 订单履约：汇总、状态、备注、重算、文件关联、legacy 文件收编 |
 | 26 | files.ts | 34 | `/api/files`、`/api/files/uploads/*`、`/api/share/:token`、`/api/storage/*` | 文件上传（含分片）、派生/版本/回收、分享链接、存储盘与审计 |
 | 27 | lead-finder.ts | 14 | `/api/lead-finder/*` | 搜客：自由搜索、目标解析、launch、lfind 任务、数据源配置/测试、Excel 导入 |
@@ -92,7 +92,7 @@
 | 文件 | 行数 | 角色（证据） |
 |---|---|---|
 | ai-agent.ts | 3412 | 核心：`createAgentPlan`（:2008）、`executeAgentStep`（:2513）、`executeQueuedAgentStep`（:2585）、`advanceAgentMission`（:2642）、`resumeAgentMission`（:3020）、`pauseAgentMission`（:3126）、`cancelAgentMission`（:3144）、`steerAgentMission`（:3174）、`recoverInterruptedAgentSteps`（:3216）、`AgentBackgroundRunner`（:3238）、checkpoint 写入/恢复（:1617-1643/:3334） |
-| routes/agent.ts | ~1175 | 54 个 `/api/agent/*` 端点，从 ai-agent/agent-memory/agent-knowledge/agent-triggers/agent-model-governance/agent-skills/outreach-sequences/resource-hub 导入（批次3 移除 sales-distillation/sales-training/customer-maintenance 导入与端点） |
+| routes/agent.ts | ~1175 | 49 个 `/api/agent/*` 端点，从 ai-agent/agent-memory/agent-knowledge/agent-triggers/agent-model-governance/agent-skills/outreach-sequences/resource-hub 导入（批次3 移除 sales-distillation/sales-training/customer-maintenance 导入与端点） |
 | agent-jobs.ts | 417 | 通用持久化任务队列：`AgentJobStatus`（queued/running/…/dead_letter，types.ts:4021）、幂等别名 HMAC（:28-36）、`prospect.orchestrate`/`prospect.provider.fetch` 桥接任务类型（:6-15） |
 | agent-triggers.ts | 196 | `AgentTriggerRunner`（:166）轮询事件；事件类型 `lead_overdue|customer_reply|stalled_deal|next_action_due|health_decline|communication_unread|prospect_completed`（types.ts:136）；规则模式 `notify|internal|approval`（types.ts:137） |
 | agent-skills.ts / agent-knowledge.ts | 273/488 | 单文件（非目录）：技能检索/排序（`rankAgentSkills`/`selectAgentSkills`）与知识信封编译（`compileAgentKnowledgeEnvelope`） |
@@ -247,3 +247,4 @@
 | 2026-12-13 | `1b81049ec87b55cce05357d1f8b89e3972c1ded7`（缺陷修复批） | Agent 操作契约：注册 `POST /api/lead-finder/excel-imports`（filename+contentBase64，补 task.id 完成证据）；runner 三个 CLI 适配器 spawn 统一走 src/cli-spawn.ts（Windows .mjs 包装，调用关系不变） | 主控 |
 | 2026-12-13 | `47e8340c843d7dcf524c027d4bc1137ff7a60a6b`（批次3） | 路由注册表：commission.ts(#16)、knowledge-exams.ts(#19) 标注批次3移除，新增 knowledge-governance.ts(#19a, 11 端点)；agent.ts 66→54 端点（移除 customer-maintenance/sales-* 组）；server-core 轮询表移除 CustomerMaintenanceRunner/SalesTrainingRunner；前端模块清单 53→50（移除 commission/exams/sales-training/sales-skill-center，新增 database-maintenance-core.ts）；data-view 视图区块 commission/exam/question-bank/maintenance-center/sales-distillation/sales-skill-center 整块注释（标"批次3"）；agent-api-contracts 移除考试 19 条与提成 11 条契约；Agent 目标域/契约/导航修剪 sales-training、distillation、exam、commission | 批次3 执行 Agent |
 | 2026-12-13 | `5df99140f3ec2737caaa2956859a58e3c7ab02a4`（批次4） | 路由注册表：communication.ts(#1, 28 端点) 标注批次4删除，server.ts 注册 30→29；server-core 移除通信反代/静态直 serve/communicationRequest 链与 sendWhatsApp、getCommunicationInbox 执行器及对应 Agent 工具（outreach.send_whatsapp、communication.get_inbox）；agent-api-contracts 移除 whatsapp 6 条与 wecom 3 条契约；触达序列运行器收敛为 email 渠道；前端 modules 50→49（移除 whatsapp.ts，联系方式辅助函数迁入 customers.ts）、#whatsapp 视图区块注释包裹、crm.spec whatsapp 视图用例停用；kb-training 启用清单推送通道与 kb-knowledge-base-service pushToPlugin 分支移除 | 批次4 执行 Agent |
+| 2026-12-13 | 本批（A/B/D 首轮交付，SHA 待主控补登） | §1.2 端点计数 CLI 校正：repo-index-cli.mjs 首跑校出 5 处漂移——agent.ts 54→49、iam.ts ~39→45（近似值改精确值）、knowledge-governance.ts 11→13、prospect-list.ts 30→29、tools.ts 29→28；§3 routes/agent.ts 同步 54→49；逐文件合计 584→585。校正后 `node scripts/repo-index-cli.mjs check` 全绿（exit 0） | 主控（依据线D CLI 校验证据） |
