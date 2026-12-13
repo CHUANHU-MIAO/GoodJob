@@ -228,3 +228,4 @@ npm workspaces（根 `package.json`，name: `goodjob-crm`，version 0.1.0，lice
 | 日期 | 触发 commit | 更新范围 | 执行 Agent |
 | --- | --- | --- | --- |
 | 2026-12-13 | `fa12919467ceeace719eb3279503c6127c0fd6a2`（批次2） | 批次2 移除 SaaS/租户专属与社交运营入口：routes/lead-ads.ts、routes/social.ts、lead-ads-ingress 系列、iam/platform-operations-service.ts、iam-business-tenant-migration.ts、frontend modules social/wecom/lead-ads；routes 目录 30→28 个文件；platform-approvals.ts 移除平台运维层 | 批次2 执行 Agent |
+| 2026-12-13 | `1b81049ec87b55cce05357d1f8b89e3972c1ded7`（缺陷修复批） | goodjob-runner 新增 src/cli-spawn.ts（Windows .mjs/.js/.cjs spawn 包装）；browser-service.ts Windows 检测列表补充 Edge/LOCALAPPDATA Chrome；goodjob-runner、integration-worker 测试脚本改用 run-with-env.mjs；跨平台兼容修复详见 14 号报告 §8 | 主控 |
