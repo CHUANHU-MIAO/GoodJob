@@ -249,4 +249,4 @@
 
 | 日期 | 触发 commit | 更新范围 | 执行 Agent |
 | --- | --- | --- | --- |
-| 2026-12-13 | 本批（批次2） | 路由注册表变化：lead-ads.ts(#13)、social.ts(#15) 标注批次2移除，路由文件 30→28；iam.ts 平台运营端点 `/api/platform/v1/*` 移除；前端视图模块 social/wecom/lead-ads 删除、platform-approvals 移除平台运维层 | 批次2 执行 Agent |
+| 2026-12-13 | `fa12919467ceeace719eb3279503c6127c0fd6a2`（批次2） | 路由注册表变化：lead-ads.ts(#13)、social.ts(#15) 标注批次2移除，路由文件 30→28；iam.ts 平台运营端点 `/api/platform/v1/*` 移除；前端视图模块 social/wecom/lead-ads 删除、platform-approvals 移除平台运维层 | 批次2 执行 Agent |

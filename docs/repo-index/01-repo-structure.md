@@ -227,4 +227,4 @@ npm workspaces（根 `package.json`，name: `goodjob-crm`，version 0.1.0，lice
 
 | 日期 | 触发 commit | 更新范围 | 执行 Agent |
 | --- | --- | --- | --- |
-| 2026-12-13 | 本批（批次2） | 批次2 移除 SaaS/租户专属与社交运营入口：routes/lead-ads.ts、routes/social.ts、lead-ads-ingress 系列、iam/platform-operations-service.ts、iam-business-tenant-migration.ts、frontend modules social/wecom/lead-ads；routes 目录 30→28 个文件；platform-approvals.ts 移除平台运维层 | 批次2 执行 Agent |
+| 2026-12-13 | `fa12919467ceeace719eb3279503c6127c0fd6a2`（批次2） | 批次2 移除 SaaS/租户专属与社交运营入口：routes/lead-ads.ts、routes/social.ts、lead-ads-ingress 系列、iam/platform-operations-service.ts、iam-business-tenant-migration.ts、frontend modules social/wecom/lead-ads；routes 目录 30→28 个文件；platform-approvals.ts 移除平台运维层 | 批次2 执行 Agent |
