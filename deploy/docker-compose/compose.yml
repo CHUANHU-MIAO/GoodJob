@@ -181,8 +181,10 @@ services:
       mysql:
         condition: service_healthy
     command: ["node", "dist-server/server/scripts/migrate.js"]
+    # 批次0降级：默认不启用（需显式 --profile legacy-comm 才会拉起），恢复方式见批次0执行记录
     profiles:
       - tools
+      - legacy-comm
     mem_limit: 384m
     cpus: 0.75
     security_opt:
@@ -202,8 +204,10 @@ services:
     depends_on:
       mysql:
         condition: service_healthy
+      # 批次0降级：communication 已隔离到 legacy-comm profile，required: false 允许 backend 独立启动
       communication:
         condition: service_healthy
+        required: false
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:4188/api/health"]
       interval: 30s
@@ -216,6 +220,7 @@ services:
       - no-new-privileges:true
 
   communication:
+    # 批次0降级：默认不启用（需显式 --profile legacy-comm 才会拉起），恢复方式见批次0执行记录
     image: ${GOODJOB_COMMUNICATION_IMAGE:-goodjobcrm-communication}:${GOODJOB_RELEASE_ID}
     restart: unless-stopped
     environment: *communication_environment
@@ -232,6 +237,8 @@ services:
     depends_on:
       mysql:
         condition: service_healthy
+    profiles:
+      - legacy-comm
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:3100/api/health/ready"]
       interval: 30s
@@ -256,8 +263,10 @@ services:
     depends_on:
       backend:
         condition: service_healthy
+      # 批次0降级：communication 已隔离到 legacy-comm profile，required: false 允许 gateway 独立启动
       communication:
         condition: service_healthy
+        required: false
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/container-health"]
       interval: 30s
