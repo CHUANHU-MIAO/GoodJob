@@ -11,8 +11,39 @@ import { escapeHtml, qs, qsa } from "./shared";
 import { api, toast } from "./ui";
 import { hasIamCapability } from "./auth";
 import { formatDateTime } from "./deals";
-import { knowledgeAssetIcon, knowledgeAssetTypeText, knowledgeFilteredAssets, knowledgeSourceText, knowledgeStatusText } from "./wecom";
 import { ORD_STATUS_META, type OrdStatus, openOrderDetail, ordIdentity } from "./orders";
+
+// 批次2: 知识资产展示辅助函数从 modules/wecom.ts 迁入（该模块随企微会话入口移除而删除，函数逐字迁移）。
+export function knowledgeAssetTypeText(type?: string) {
+  const labels: Record<string, string> = { pdf: "PDF", word: "Word", excel: "Excel", image: "图片", video: "视频", archive: "压缩", link: "网页", other: "文件" };
+  return labels[type || "other"] || "文件";
+}
+
+export function knowledgeSourceText(type?: string) {
+  if (type === "baidu_share") return "百度网盘";
+  if (type === "external_url") return "外部链接";
+  return "待补链接";
+}
+
+export function knowledgeStatusText(status: string) {
+  return status === "published" ? "已发布" : status === "review" ? "待审核" : "草稿";
+}
+
+export function knowledgeAssetIcon(asset: KnowledgeAsset) {
+  return asset.sourceType === "baidu_share" ? "BD" : knowledgeAssetTypeText(asset.fileType).slice(0, 4).toUpperCase();
+}
+
+export function knowledgeFilteredAssets(assets: KnowledgeAsset[]) {
+  const keyword = state.knowledgeSearch.trim().toLowerCase();
+  return assets.filter((asset) => {
+    const searchable = [asset.title, asset.category, asset.description, ...(asset.tags || [])].join(" ").toLowerCase();
+    return (!keyword || searchable.includes(keyword))
+      && (state.knowledgeCategoryFilter === "all" || asset.category === state.knowledgeCategoryFilter)
+      && (state.knowledgeSourceFilter === "all" || (asset.sourceType || "legacy") === state.knowledgeSourceFilter)
+      && (state.knowledgeStatusFilter === "all" || asset.status === state.knowledgeStatusFilter)
+      && (state.knowledgeTypeFilter === "all" || (asset.fileType || "other") === state.knowledgeTypeFilter);
+  });
+}
 
 let editingKnowledgeAssetId: string | null = null;
 

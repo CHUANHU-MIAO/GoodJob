@@ -9,7 +9,7 @@ import { type Customer, type KnowledgeAsset } from "./models";
 import { cookieValue, escapeHtml, qs, qsa } from "./shared";
 import { api, setButtonPending, toast } from "./ui";
 import { openArchivedDealInPipeline, refreshDealsData } from "./deals";
-import { knowledgeAssetTypeText, knowledgeStatusText } from "./wecom";
+import { knowledgeAssetTypeText, knowledgeStatusText } from "./knowledge";
 import { SHIPMENT_STATUS_LABEL } from "./products";
 import { openFileShareModal, openFileVersionsModal, ordAddNote, ordBackfill, ordUnlinkFile } from "./file-center";
 

@@ -155,60 +155,7 @@ export interface IamCapabilitySnapshot {
   generatedAt: string;
 }
 
-export interface PlatformTenant {
-  id: string;
-  code: string;
-  name: string;
-  status: "trial" | "active" | "suspended" | "closed";
-  planCode: string;
-  seatLimit: number;
-  memberCount: number;
-  activeMemberCount: number;
-  authorizationRevision: number;
-  trialExpiresAt: string;
-  createdAt: string;
-}
-
-export interface PlatformSupportRequest {
-  id: string;
-  tenantId: string;
-  tenantName: string;
-  ticketNo: string;
-  reason: string;
-  permissionCodes: string[];
-  requestedMinutes: number;
-  status: "pending" | "approved" | "rejected" | "expired" | "cancelled";
-  requestedByUserId: string;
-  reviewedByUserId: string;
-  reviewNote: string;
-  createdAt: string;
-  expiresAt: string;
-  session: null | { id: string; status: "active" | "expired" | "terminated"; accessCount: number; startedAt: string; expiresAt: string };
-}
-
-export interface PlatformOperator {
-  id: string;
-  userId: string;
-  name: string;
-  email: string;
-  status: string;
-  mfaRequired: boolean;
-  roleNames: string;
-  updatedAt: string;
-}
-
-export interface PlatformAuditEvent {
-  id: string;
-  actionCode: string;
-  targetType: string;
-  targetId: string;
-  tenantId: string;
-  resultStatus: string;
-  reason: string;
-  requestId: string;
-  actorName: string;
-  createdAt: string;
-}
+// 批次2: 移除平台运维前端类型 PlatformTenant / PlatformSupportRequest / PlatformOperator / PlatformAuditEvent（平台运营后台已随 SaaS/多租户能力移除）。
 
 export interface ApprovalWorkflow {
   id: string;
@@ -1535,11 +1482,7 @@ export interface ExamImportQuestion {
   difficulty: "easy" | "medium" | "hard";
 }
 
-export interface WecomMessage {
-  id: string;
-  summary: string;
-  status: string;
-}
+// 批次2: 移除 WecomMessage 类型（企微会话视图模块 modules/wecom.ts 已删除；后端 /api/wecom/messages 属批次4通信模块）。
 
 export interface CollaborationUser {
   id: string;

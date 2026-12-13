@@ -364,10 +364,7 @@ const jsonBodyOptions = {
     if (String(req.url || "").startsWith("/api/integrations/webhooks/")) {
       (req as typeof req & { integrationRawBody?: Buffer }).integrationRawBody = Buffer.from(buffer);
     }
-    // Meta Webhook 签名是对原始请求体算的，解析成 JSON 之后就验不了了
-    if (String(req.url || "").startsWith("/api/social/meta/webhook/")) {
-      (req as typeof req & { socialRawBody?: Buffer }).socialRawBody = Buffer.from(buffer);
-    }
+    // 批次2: 移除 Meta Webhook 原始体捕获（/api/social/meta/webhook/ 随 routes/social.ts 一并移除）
     if (String(req.url || "").split("?")[0] === "/api/website-leads") {
       (req as typeof req & { websiteLeadRawBody?: Buffer }).websiteLeadRawBody = Buffer.from(buffer);
     }

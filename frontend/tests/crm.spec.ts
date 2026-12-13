@@ -2076,10 +2076,12 @@ test.describe("GoodJob CRM prototype pages", () => {
 
   test("wecom sync and account management are operational", async ({ page }) => {
     const accountName = `Auto Account ${runId}`;
-    await openView(page, "wecom");
-    await expect(page.locator("#wecom .chat")).toBeVisible();
-    await page.locator("#wecom .page-head .btn.primary").click();
-    await expect(page.locator("#wecom .chat")).toContainText("已归档");
+    // 批次2: 企微会话视图已随社交运营入口移除（视图区块注释隐藏、modules/wecom.ts 已删除），以下 4 行断言一并注释；
+    // 恢复方式见批次2执行记录。
+    // await openView(page, "wecom");
+    // await expect(page.locator("#wecom .chat")).toBeVisible();
+    // await page.locator("#wecom .page-head .btn.primary").click();
+    // await expect(page.locator("#wecom .chat")).toContainText("已归档");
 
     await openView(page, "settings");
     await expect(page.locator("#settings tbody")).toContainText("账号管理仅管理员可用");

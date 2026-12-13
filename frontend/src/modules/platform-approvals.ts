@@ -1,28 +1,24 @@
 /**
- * 平台运维与审批中心。
+ * 审批中心。
  *
  * 由 prototype-api.ts 拆分而来：代码逐字迁移。本模块只包含函数、类型和字面量初始化的状态，
  * 加载期执行的代码（顶层语句与依赖其他变量的初始化）都留在入口 prototype-api.ts，按原顺序执行。
+ *
+ * 批次2: 移除平台运维（platform-operations）部分——平台运营后台随 SaaS/多租户能力一并移除，
+ * 原 refreshPlatformOperations / renderPlatform* / 平台租户与支持会话操作已删除，恢复方式见批次2执行记录。
+ * loadIamCapabilities 与审批中心（approval-*）为单企业能力，保留。
  */
 import { activateNavView, closeModal, confirmAction, openModal, state, syncWorkspaceAccess } from "../prototype-api";
 import {
   type ApprovalAction, type ApprovalInstance, type ApprovalTask, type ApprovalWorkflow, type ApprovalWorkflowEdge,
-  type ApprovalWorkflowNode, type ApprovalWorkflowNodeType, type IamCapabilitySnapshot, type PlatformAuditEvent,
-  type PlatformOperator, type PlatformSupportRequest, type PlatformTenant, type User
+  type ApprovalWorkflowNode, type ApprovalWorkflowNodeType, type IamCapabilitySnapshot, type User
 } from "./models";
 import { formatTime } from "./dashboard";
-import { type PlatformTab, escapeHtml, qs, qsa, roleLabel } from "./shared";
+import { escapeHtml, qs, qsa, roleLabel } from "./shared";
 import { api, toast } from "./ui";
 import { hasIamCapability } from "./auth";
 import { renderTopbarForView } from "./navigation";
 
-let platformActiveTab: PlatformTab = "overview";
-let platformOverview: { metrics: Record<string, number>; generatedAt: string } | null = null;
-let platformTenants: PlatformTenant[] = [];
-let platformSupportRequests: PlatformSupportRequest[] = [];
-let platformOperators: PlatformOperator[] = [];
-let platformHealthServices: Array<Record<string, unknown>> = [];
-let platformAuditEvents: PlatformAuditEvent[] = [];
 let approvalWorkflows: ApprovalWorkflow[] = [];
 let approvalInstances: ApprovalInstance[] = [];
 let approvalTasks: ApprovalTask[] = [];
@@ -55,108 +51,7 @@ export async function loadIamCapabilities(user: User) {
   renderTopbarForView(qs<HTMLElement>(".view.active")?.id || "dashboard");
 }
 
-const platformTabPermission: Record<PlatformTab, string> = {
-  overview: "platform.dashboard.read",
-  tenants: "platform.tenant.metadata.read",
-  support: "platform.support.request.create",
-  operators: "platform.operator.read",
-  health: "platform.health.read",
-  audit: "platform.audit.read"
-};
-
-function platformStatusLabel(status: string) {
-  return ({ trial: "公测", active: "启用", suspended: "已暂停", closed: "已关闭", pending: "待审批", approved: "已批准", rejected: "已拒绝", expired: "已过期", cancelled: "已取消", terminated: "已结束" } as Record<string, string>)[status] || status;
-}
-
-function platformMetric(label: string, value: number) {
-  return `<div class="platform-metric"><span>${escapeHtml(label)}</span><b>${Number(value || 0).toLocaleString("zh-CN")}</b></div>`;
-}
-
-function platformTenantRows(items = platformTenants.slice(0, 12)) {
-  return items.map((tenant) => `<tr>
-    <td><div class="platform-cell-main"><b>${escapeHtml(tenant.name)}</b><small>${escapeHtml(tenant.code)} · ${escapeHtml(tenant.id)}</small></div></td>
-    <td><span class="platform-status ${escapeHtml(tenant.status)}">${escapeHtml(platformStatusLabel(tenant.status))}</span></td>
-    <td>${escapeHtml(tenant.planCode)}</td><td>${tenant.activeMemberCount} / ${tenant.seatLimit}</td>
-    <td>${tenant.authorizationRevision}</td><td>${escapeHtml(formatTime(tenant.createdAt))}</td>
-    <td><div class="platform-actions">${tenant.activeMemberCount === 0 && hasIamCapability("platform.tenant.admin.bootstrap")
-      ? `<button class="platform-command primary" type="button" data-platform-bootstrap-admin data-tenant-id="${escapeHtml(tenant.id)}">设置管理员</button>` : ""}${tenant.status === "suspended"
-      ? `<button class="platform-command" type="button" data-platform-tenant-action="restore" data-tenant-id="${escapeHtml(tenant.id)}">恢复</button>`
-      : tenant.status !== "closed" ? `<button class="platform-command danger" type="button" data-platform-tenant-action="suspend" data-tenant-id="${escapeHtml(tenant.id)}">暂停</button>` : ""}</div></td>
-  </tr>`).join("");
-}
-
-function renderPlatformOverview() {
-  const metrics = platformOverview?.metrics || {};
-  return `<div class="platform-metrics">
-    ${platformMetric("公司总数", metrics.tenantCount || 0)}${platformMetric("正常服务", metrics.activeTenantCount || 0)}${platformMetric("暂停公司", metrics.suspendedTenantCount || 0)}
-    ${platformMetric("启用成员", metrics.activeMemberCount || 0)}${platformMetric("待批支持", metrics.pendingSupportCount || 0)}${platformMetric("今日审计", metrics.todayAuditCount || 0)}
-  </div>
-  <section class="platform-section"><div class="platform-section-head"><h2>公司运行概况</h2><button class="platform-command" type="button" data-platform-open-tab="tenants">查看全部公司</button></div>
-    <div class="platform-table-wrap"><table class="platform-table"><thead><tr><th>公司</th><th>状态</th><th>套餐</th><th>启用成员 / 席位</th><th>授权版本</th><th>创建时间</th><th>操作</th></tr></thead><tbody>${platformTenantRows() || `<tr><td colspan="7" class="platform-empty">暂无公司</td></tr>`}</tbody></table></div>
-  </section>`;
-}
-
-function renderPlatformTenants() {
-  return `<section class="platform-section" style="margin-top:0"><div class="platform-section-head"><h2>公司管理</h2><div class="platform-actions"><span class="platform-status active">${platformTenants.length} 家公司</span>${hasIamCapability("platform.tenant.create") ? `<button class="platform-command primary" type="button" data-platform-create-tenant>创建公司</button>` : ""}</div></div>
-    <div class="platform-table-wrap"><table class="platform-table"><thead><tr><th>公司</th><th>状态</th><th>套餐</th><th>启用成员 / 席位</th><th>授权版本</th><th>创建时间</th><th>操作</th></tr></thead><tbody>${platformTenantRows(platformTenants) || `<tr><td colspan="7" class="platform-empty">暂无公司</td></tr>`}</tbody></table></div>
-  </section>`;
-}
-
-function renderPlatformSupport() {
-  const permissionLabels: Record<string, string> = { "customer.read": "客户", "lead.read": "线索", "deal.read": "商机", "daily_report.read": "日报" };
-  const rows = platformSupportRequests.map((request) => {
-    const ownRequest = request.requestedByUserId === state.user?.id;
-    const session = request.session;
-    const actions = request.status === "pending"
-      ? `${hasIamCapability("platform.support.request.approve") && !ownRequest ? `<button class="platform-command primary" data-platform-support-review="approve" data-request-id="${escapeHtml(request.id)}">批准</button><button class="platform-command" data-platform-support-review="reject" data-request-id="${escapeHtml(request.id)}">拒绝</button>` : `<span class="platform-status">等待异人审批</span>`}`
-      : request.status === "approved" && !session && ownRequest && hasIamCapability("platform.support.session.start")
-        ? `<button class="platform-command primary" data-platform-support-start="${escapeHtml(request.id)}">启动会话</button>`
-        : session?.status === "active"
-          ? `<button class="platform-command" data-platform-support-read="${escapeHtml(session.id)}">进入支持视图</button><button class="platform-command danger" data-platform-support-terminate="${escapeHtml(session.id)}">结束</button>`
-          : "";
-    return `<tr><td><div class="platform-cell-main"><b>${escapeHtml(request.tenantName)}</b><small>${escapeHtml(request.ticketNo)}</small></div></td>
-      <td><div class="platform-cell-main"><b>${escapeHtml(request.reason)}</b><small>${request.permissionCodes.map((code) => escapeHtml(permissionLabels[code] || code)).join("、")} · ${request.requestedMinutes} 分钟</small></div></td>
-      <td><span class="platform-status ${escapeHtml(session?.status || request.status)}">${escapeHtml(platformStatusLabel(session?.status || request.status))}</span></td>
-      <td>${escapeHtml(formatTime(request.createdAt))}</td><td>${actions}</td></tr>`;
-  }).join("");
-  return `<section class="platform-section" style="margin-top:0"><div class="platform-section-head"><h2>客户支持访问</h2>${hasIamCapability("platform.support.request.create") ? `<button class="platform-command primary" type="button" data-platform-create-support>创建访问申请</button>` : ""}</div>
-    <div class="platform-table-wrap"><table class="platform-table"><thead><tr><th>公司 / 工单</th><th>访问原因与范围</th><th>状态</th><th>申请时间</th><th>操作</th></tr></thead><tbody>${rows || `<tr><td colspan="5" class="platform-empty">暂无支持访问申请</td></tr>`}</tbody></table></div>
-  </section>`;
-}
-
-function renderPlatformOperators() {
-  const rows = platformOperators.map((operator) => `<tr><td><div class="platform-cell-main"><b>${escapeHtml(operator.name)}</b><small>${escapeHtml(operator.email)}</small></div></td><td>${escapeHtml(operator.roleNames)}</td><td><span class="platform-status ${escapeHtml(operator.status)}">${escapeHtml(platformStatusLabel(operator.status))}</span></td><td>${operator.mfaRequired ? "强制" : "未强制"}</td><td>${escapeHtml(formatTime(operator.updatedAt))}</td></tr>`).join("");
-  return `<section class="platform-section" style="margin-top:0"><div class="platform-section-head"><h2>平台人员</h2><span class="platform-status">平台身份域</span></div><div class="platform-table-wrap"><table class="platform-table"><thead><tr><th>平台账号</th><th>平台角色</th><th>状态</th><th>MFA 策略</th><th>更新时间</th></tr></thead><tbody>${rows || `<tr><td colspan="5" class="platform-empty">暂无平台人员</td></tr>`}</tbody></table></div></section>`;
-}
-
-function renderPlatformHealth() {
-  return `<section class="platform-section" style="margin-top:0"><div class="platform-section-head"><h2>服务健康</h2><span class="platform-status active">实时探测</span></div><div class="platform-health-grid">${platformHealthServices.map((service) => `<div class="platform-health-row"><div><span>${escapeHtml(String(service.code || "service"))}</span><b>${escapeHtml(String(service.name || "服务"))}</b></div><div><span class="platform-status active">正常 · ${escapeHtml(String(service.latencyMs ?? 0))} ms</span></div></div>`).join("") || `<div class="platform-empty">暂无健康数据</div>`}</div></section>`;
-}
-
-function renderPlatformAudit() {
-  const rows = platformAuditEvents.map((event) => `<tr><td>${escapeHtml(formatTime(event.createdAt))}</td><td><div class="platform-cell-main"><b>${escapeHtml(event.actorName)}</b><small>${escapeHtml(event.actionCode)}</small></div></td><td>${escapeHtml(event.targetType)} · ${escapeHtml(event.targetId)}</td><td>${escapeHtml(event.tenantId || "平台")}</td><td>${escapeHtml(event.reason || "-")}</td><td><span class="platform-status active">${escapeHtml(event.resultStatus)}</span></td></tr>`).join("");
-  return `<section class="platform-section" style="margin-top:0"><div class="platform-section-head"><h2>平台审计</h2><span class="platform-status">最近 ${platformAuditEvents.length} 条</span></div><div class="platform-table-wrap"><table class="platform-table"><thead><tr><th>时间</th><th>操作者 / 动作</th><th>目标</th><th>公司</th><th>原因</th><th>结果</th></tr></thead><tbody>${rows || `<tr><td colspan="6" class="platform-empty">暂无平台审计记录</td></tr>`}</tbody></table></div></section>`;
-}
-
-function renderPlatformOperations() {
-  const root = qs<HTMLElement>("#platformOperationsRoot");
-  if (!root) return;
-  qsa<HTMLButtonElement>("[data-platform-tab]", qs("#platformTabs") || document).forEach((button) => {
-    const tab = button.dataset.platformTab as PlatformTab;
-    button.hidden = !hasIamCapability(platformTabPermission[tab]);
-    button.classList.toggle("active", tab === platformActiveTab);
-  });
-  if (!hasIamCapability(platformTabPermission[platformActiveTab])) {
-    platformActiveTab = (Object.keys(platformTabPermission) as PlatformTab[]).find((tab) => hasIamCapability(platformTabPermission[tab])) || "overview";
-  }
-  root.innerHTML = platformActiveTab === "tenants" ? renderPlatformTenants()
-    : platformActiveTab === "support" ? renderPlatformSupport()
-      : platformActiveTab === "operators" ? renderPlatformOperators()
-        : platformActiveTab === "health" ? renderPlatformHealth()
-          : platformActiveTab === "audit" ? renderPlatformAudit()
-            : renderPlatformOverview();
-  installPlatformOperationEvents();
-}
+// 批次2: 移除平台运维渲染层（renderPlatformOverview/Tenants/Support/Operators/Health/Audit 及 renderPlatformOperations）。
 
 function approvalStatusLabel(status: string) {
   return ({ draft: "草稿", running: "审批中", pending: "待处理", approved: "已通过", rejected: "已驳回", withdrawn: "已撤回", cancelled: "已取消", failed: "异常", active: "已发布", disabled: "已停用" } as Record<string, string>)[status] || status;
@@ -572,86 +467,4 @@ export function setupApprovalEvents() {
     selectedApprovalInstanceId = ""; renderApprovalCenterList();
     const detail = qs<HTMLElement>("#approvalCenterDetail"); if (detail) detail.innerHTML = `<div class="approval-detail-empty">从左侧选择一项查看审批内容</div>`;
   }));
-}
-
-export async function refreshPlatformOperations() {
-  const calls: Array<Promise<void>> = [];
-  if (hasIamCapability("platform.dashboard.read")) calls.push(api<{ metrics: Record<string, number>; generatedAt: string }>("/api/platform/v1/overview").then((data) => { platformOverview = data; }));
-  if (hasIamCapability("platform.tenant.metadata.read")) calls.push(api<{ tenants: PlatformTenant[] }>("/api/platform/v1/tenants").then((data) => { platformTenants = data.tenants || []; }));
-  if (hasIamCapability("platform.support.request.create")) calls.push(api<{ requests: PlatformSupportRequest[] }>("/api/platform/v1/support-requests").then((data) => { platformSupportRequests = data.requests || []; }));
-  if (hasIamCapability("platform.operator.read")) calls.push(api<{ operators: PlatformOperator[] }>("/api/platform/v1/operators").then((data) => { platformOperators = data.operators || []; }));
-  if (hasIamCapability("platform.health.read")) calls.push(api<{ services: Array<Record<string, unknown>> }>("/api/platform/v1/health").then((data) => { platformHealthServices = data.services || []; }));
-  if (hasIamCapability("platform.audit.read")) calls.push(api<{ events: PlatformAuditEvent[] }>("/api/platform/v1/audit?limit=100").then((data) => { platformAuditEvents = data.events || []; }));
-  const results = await Promise.allSettled(calls);
-  const failed = results.find((result) => result.status === "rejected");
-  renderPlatformOperations();
-  if (failed?.status === "rejected") toast(failed.reason instanceof Error ? failed.reason.message : "部分平台数据读取失败", "error");
-}
-
-async function runPlatformMutation(action: () => Promise<unknown>, successMessage: string) {
-  try {
-    await action();
-    closeModal();
-    toast(successMessage);
-    await refreshPlatformOperations();
-  } catch (error) {
-    toast(error instanceof Error ? error.message : "平台操作失败", "error");
-  }
-}
-
-function openPlatformTenantCreator() {
-  openModal("创建公司", `<div class="form-grid"><div class="form-field full"><label>公司名称</label><input id="platformTenantName" maxlength="200"></div><div class="form-field"><label>公司编码</label><input id="platformTenantCode" maxlength="64" placeholder="例如 acme-trading"></div><div class="form-field"><label>席位上限</label><input id="platformTenantSeats" type="number" min="1" max="10000" value="50"></div><div class="form-field full"><label>开通原因</label><textarea id="platformTenantReason" maxlength="500">公测公司开通</textarea></div></div>`, `<button class="btn" data-modal-close>取消</button><button class="btn primary" id="platformTenantSave">创建</button>`);
-  qs("#platformTenantSave")?.addEventListener("click", () => void runPlatformMutation(() => api("/api/platform/v1/tenants", { method: "POST", body: JSON.stringify({ name: qs<HTMLInputElement>("#platformTenantName")?.value.trim(), code: qs<HTMLInputElement>("#platformTenantCode")?.value.trim(), seatLimit: Number(qs<HTMLInputElement>("#platformTenantSeats")?.value || 50), reason: qs<HTMLTextAreaElement>("#platformTenantReason")?.value.trim() }) }), "公司已创建"));
-}
-
-function openPlatformTenantAdminCreator(tenantId: string) {
-  openModal("设置公司管理员", `<div class="form-grid"><div class="form-field"><label>管理员姓名</label><input id="platformAdminName" maxlength="100"></div><div class="form-field"><label>登录邮箱</label><input id="platformAdminEmail" type="email" maxlength="180"></div><div class="form-field full"><label>初始密码</label><input id="platformAdminPassword" type="password" minlength="12" maxlength="200" autocomplete="new-password"></div><div class="form-field full"><label>设置原因</label><textarea id="platformAdminReason" maxlength="500">公司管理员初始化</textarea></div></div>`, `<button class="btn" data-modal-close>取消</button><button class="btn primary" id="platformAdminSave">确认设置</button>`);
-  qs("#platformAdminSave")?.addEventListener("click", () => void runPlatformMutation(() => api(`/api/platform/v1/tenants/${encodeURIComponent(tenantId)}/bootstrap-admin`, { method: "POST", body: JSON.stringify({ name: qs<HTMLInputElement>("#platformAdminName")?.value.trim(), email: qs<HTMLInputElement>("#platformAdminEmail")?.value.trim(), password: qs<HTMLInputElement>("#platformAdminPassword")?.value || "", reason: qs<HTMLTextAreaElement>("#platformAdminReason")?.value.trim() }) }), "公司管理员已设置"));
-}
-
-function openPlatformSupportCreator() {
-  const tenantOptions = platformTenants.filter((tenant) => tenant.status !== "closed").map((tenant) => `<option value="${escapeHtml(tenant.id)}">${escapeHtml(tenant.name)}</option>`).join("");
-  openModal("创建支持访问申请", `<div class="form-grid"><div class="form-field full"><label>目标公司</label><select id="platformSupportTenant">${tenantOptions}</select></div><div class="form-field"><label>工单号</label><input id="platformSupportTicket" maxlength="120"></div><div class="form-field"><label>访问时长</label><select id="platformSupportMinutes"><option value="15">15 分钟</option><option value="30">30 分钟</option><option value="60">60 分钟</option></select></div><div class="form-field full"><label>只读范围</label><div><label><input type="checkbox" data-platform-support-permission value="customer.read" checked> 客户</label>　<label><input type="checkbox" data-platform-support-permission value="lead.read"> 线索</label>　<label><input type="checkbox" data-platform-support-permission value="deal.read"> 商机</label>　<label><input type="checkbox" data-platform-support-permission value="daily_report.read"> 日报</label></div></div><div class="form-field full"><label>访问原因</label><textarea id="platformSupportReason" maxlength="500" placeholder="说明客户问题和排查目的"></textarea></div></div>`, `<button class="btn" data-modal-close>取消</button><button class="btn primary" id="platformSupportSave">提交审批</button>`);
-  qs("#platformSupportSave")?.addEventListener("click", () => void runPlatformMutation(() => api("/api/platform/v1/support-requests", { method: "POST", body: JSON.stringify({ tenantId: qs<HTMLSelectElement>("#platformSupportTenant")?.value, ticketNo: qs<HTMLInputElement>("#platformSupportTicket")?.value.trim(), reason: qs<HTMLTextAreaElement>("#platformSupportReason")?.value.trim(), requestedMinutes: Number(qs<HTMLSelectElement>("#platformSupportMinutes")?.value || 15), permissionCodes: qsa<HTMLInputElement>("[data-platform-support-permission]:checked").map((item) => item.value) }) }), "支持访问申请已提交"));
-}
-
-function openPlatformReasonAction(title: string, placeholder: string, action: (reason: string) => Promise<unknown>, successMessage: string) {
-  openModal(title, `<div class="form-field"><label>操作原因</label><textarea id="platformActionReason" maxlength="500" placeholder="${escapeHtml(placeholder)}"></textarea></div>`, `<button class="btn" data-modal-close>取消</button><button class="btn primary" id="platformActionConfirm">确认</button>`);
-  qs("#platformActionConfirm")?.addEventListener("click", () => void runPlatformMutation(() => action(qs<HTMLTextAreaElement>("#platformActionReason")?.value.trim() || ""), successMessage));
-}
-
-async function openPlatformSupportData(sessionId: string) {
-  const request = platformSupportRequests.find((item) => item.session?.id === sessionId);
-  if (!request) return;
-  const resourceByPermission: Record<string, string> = { "customer.read": "customers", "lead.read": "leads", "deal.read": "deals", "daily_report.read": "daily-reports" };
-  const resource = resourceByPermission[request.permissionCodes[0]] || "customers";
-  openModal(`支持视图 · ${request.tenantName}`, `<div class="platform-loading">正在读取限时支持数据</div>`, `<button class="btn" data-modal-close>关闭</button>`);
-  try {
-    const result = await api<{ permissionCode: string; items: Array<Record<string, unknown>> }>(`/api/platform/v1/support-sessions/${encodeURIComponent(sessionId)}/resources/${resource}`);
-    const keys = Object.keys(result.items[0] || {});
-    const table = result.items.length ? `<div class="platform-table-wrap"><table class="platform-table"><thead><tr>${keys.map((key) => `<th>${escapeHtml(key)}</th>`).join("")}</tr></thead><tbody>${result.items.map((item) => `<tr>${keys.map((key) => `<td>${escapeHtml(String(item[key] ?? ""))}</td>`).join("")}</tr>`).join("")}</tbody></table></div>` : `<div class="platform-empty">该范围暂无数据</div>`;
-    openModal(`支持视图 · ${request.tenantName}`, `<p class="field-hint">限时只读 · ${escapeHtml(result.permissionCode)} · 每次读取均写入平台审计</p>${table}`, `<button class="btn" data-modal-close>关闭</button>`);
-  } catch (error) {
-    toast(error instanceof Error ? error.message : "支持数据读取失败", "error");
-    closeModal();
-  }
-}
-
-function installPlatformOperationEvents() {
-  qsa<HTMLButtonElement>("[data-platform-tab]", qs("#platformTabs") || document).forEach((button) => button.onclick = () => { platformActiveTab = button.dataset.platformTab as PlatformTab; renderPlatformOperations(); });
-  qsa<HTMLButtonElement>("[data-platform-open-tab]").forEach((button) => button.onclick = () => { platformActiveTab = button.dataset.platformOpenTab as PlatformTab; renderPlatformOperations(); });
-  qs<HTMLButtonElement>("[data-platform-create-tenant]")?.addEventListener("click", openPlatformTenantCreator);
-  qsa<HTMLButtonElement>("[data-platform-bootstrap-admin]").forEach((button) => button.onclick = () => openPlatformTenantAdminCreator(button.dataset.tenantId || ""));
-  qs<HTMLButtonElement>("[data-platform-create-support]")?.addEventListener("click", openPlatformSupportCreator);
-  qsa<HTMLButtonElement>("[data-platform-tenant-action]").forEach((button) => button.onclick = () => {
-    const action = button.dataset.platformTenantAction as "suspend" | "restore"; const tenantId = button.dataset.tenantId || "";
-    openPlatformReasonAction(action === "suspend" ? "暂停公司" : "恢复公司", "填写状态变更原因", (reason) => api(`/api/platform/v1/tenants/${encodeURIComponent(tenantId)}/${action}`, { method: "POST", body: JSON.stringify({ reason }) }), action === "suspend" ? "公司已暂停" : "公司已恢复");
-  });
-  qsa<HTMLButtonElement>("[data-platform-support-review]").forEach((button) => button.onclick = () => {
-    const decision = button.dataset.platformSupportReview || "reject"; const requestId = button.dataset.requestId || "";
-    openPlatformReasonAction(decision === "approve" ? "批准支持访问" : "拒绝支持访问", "填写审批意见", (reviewNote) => api(`/api/platform/v1/support-requests/${encodeURIComponent(requestId)}/${decision}`, { method: "POST", body: JSON.stringify({ reviewNote }) }), decision === "approve" ? "申请已批准" : "申请已拒绝");
-  });
-  qsa<HTMLButtonElement>("[data-platform-support-start]").forEach((button) => button.onclick = () => void runPlatformMutation(() => api(`/api/platform/v1/support-requests/${encodeURIComponent(button.dataset.platformSupportStart || "")}/start-session`, { method: "POST", body: "{}" }), "限时支持会话已启动"));
-  qsa<HTMLButtonElement>("[data-platform-support-terminate]").forEach((button) => button.onclick = () => openPlatformReasonAction("结束支持会话", "填写结束原因", (reason) => api(`/api/platform/v1/support-sessions/${encodeURIComponent(button.dataset.platformSupportTerminate || "")}/terminate`, { method: "POST", body: JSON.stringify({ reason }) }), "支持会话已结束"));
-  qsa<HTMLButtonElement>("[data-platform-support-read]").forEach((button) => button.onclick = () => void openPlatformSupportData(button.dataset.platformSupportRead || ""));
 }

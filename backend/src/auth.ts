@@ -221,14 +221,8 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
       req.user.iamRoleNames = snapshot.roleNames;
       req.user.iamSource = snapshot.source;
     }
-    // 运维 MFA（扫码/6 位码）默认关闭：只有显式设置 PLATFORM_MFA_ENFORCED=true 才要求平台身份完成 MFA。
-    if (req.user.iamSource === "platform" && getStore().platformMfa && process.env.PLATFORM_MFA_ENFORCED === "true") {
-      const mfa = await getStore().platformMfa!.status(req.user);
-      if (mfa.required && claims.mfa !== true) {
-        res.status(401).json({ message: "平台运维会话需要完成 MFA 验证" });
-        return;
-      }
-    }
+    // 批次2: 移除平台级租户 MFA 强制分支（iamSource === "platform" 属于 SaaS 平台运维身份，随平台运营能力一并移除）。
+    // 单企业 super_admin MFA 能力保留：见 routes/auth.ts 的 /api/auth/mfa/*（依赖 store.platformMfa，本批未动）。
   } catch {
     res.status(503).json({ message: "身份状态校验暂不可用，请稍后重试" });
     return;

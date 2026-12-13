@@ -57,26 +57,6 @@ async function sendIamMutation(req: Request, res: Response, operation: Parameter
   }
 }
 
-function platformServiceOrFail(res: Response) {
-  const service = getStore().platformOperations;
-  if (!service) res.status(503).json({ message: "平台运维服务仅在 MySQL 持久化模式可用" });
-  return service;
-}
-
-function platformMutationContext(req: Request) {
-  return { requestId: requestCorrelationId(req), ip: req.ip || "" };
-}
-
-async function sendPlatformAction(res: Response, action: () => Promise<Record<string, unknown>>, fallback: string) {
-  try {
-    res.setHeader("Cache-Control", "no-store");
-    res.json(await action());
-  } catch (error) {
-    const status = typeof error === "object" && error && "status" in error ? Number(error.status) : 500;
-    res.status(Number.isFinite(status) ? status : 500).json({ message: error instanceof Error ? error.message : fallback });
-  }
-}
-
 function approvalServiceOrFail(res: Response) {
   const service = getStore().approvalOperations;
   if (!service) res.status(503).json({ message: "审批服务尚未就绪" });
@@ -294,102 +274,8 @@ export function registerIamRoutes(app: Express) {
     res.json({ data: await service.evaluatePreview(req.user!, body) });
   }));
 
-  app.get("/api/platform/v1/overview", requireAuth, asyncRoute(async (req, res) => {
-    const service = platformServiceOrFail(res); if (!service) return;
-    await sendPlatformAction(res, () => service.getOverview(req.user!), "平台概览读取失败");
-  }));
-
-  app.get("/api/platform/v1/tenants", requireAuth, asyncRoute(async (req, res) => {
-    const service = platformServiceOrFail(res); if (!service) return;
-    await sendPlatformAction(res, () => service.listTenants(req.user!), "平台租户目录读取失败");
-  }));
-
-  app.post("/api/platform/v1/tenants", requireAuth, asyncRoute(async (req, res) => {
-    const service = platformServiceOrFail(res); if (!service) return;
-    const body = z.object({
-      name: z.string().trim().min(2).max(200),
-      code: z.string().trim().min(2).max(64),
-      planCode: z.string().trim().max(40).optional(),
-      seatLimit: z.number().int().min(1).max(10000).optional(),
-      reason: z.string().trim().min(2).max(500).optional()
-    }).parse(req.body);
-    await sendPlatformAction(res, () => service.createTenant(req.user!, body, platformMutationContext(req)), "公司创建失败");
-  }));
-
-  app.post("/api/platform/v1/tenants/:id/bootstrap-admin", requireAuth, asyncRoute(async (req, res) => {
-    const service = platformServiceOrFail(res); if (!service) return;
-    const body = z.object({
-      name: z.string().trim().min(1).max(100),
-      email: z.string().trim().email().max(180),
-      password: z.string().min(12).max(200),
-      reason: z.string().trim().min(2).max(500).optional()
-    }).parse(req.body);
-    await sendPlatformAction(res, () => service.bootstrapTenantAdmin(req.user!, req.params.id, body, platformMutationContext(req)), "公司管理员初始化失败");
-  }));
-
-  app.post("/api/platform/v1/tenants/:id/:action", requireAuth, asyncRoute(async (req, res) => {
-    const service = platformServiceOrFail(res); if (!service) return;
-    const action = z.enum(["suspend", "restore"]).parse(req.params.action);
-    const body = z.object({ reason: z.string().trim().min(4).max(500) }).parse(req.body);
-    await sendPlatformAction(res, () => service.changeTenantStatus(req.user!, req.params.id, action, body, platformMutationContext(req)), "公司状态变更失败");
-  }));
-
-  app.get("/api/platform/v1/operators", requireAuth, asyncRoute(async (req, res) => {
-    const service = platformServiceOrFail(res); if (!service) return;
-    await sendPlatformAction(res, () => service.listOperators(req.user!), "平台人员读取失败");
-  }));
-
-  app.get("/api/platform/v1/support-requests", requireAuth, asyncRoute(async (req, res) => {
-    const service = platformServiceOrFail(res); if (!service) return;
-    await sendPlatformAction(res, () => service.listSupportRequests(req.user!), "支持访问申请读取失败");
-  }));
-
-  app.post("/api/platform/v1/support-requests", requireAuth, asyncRoute(async (req, res) => {
-    const service = platformServiceOrFail(res); if (!service) return;
-    const body = z.object({
-      tenantId: z.string().trim().min(1).max(64),
-      ticketNo: z.string().trim().min(3).max(120),
-      reason: z.string().trim().min(6).max(500),
-      permissionCodes: z.array(z.enum(["customer.read", "lead.read", "deal.read", "daily_report.read"])).min(1).max(4),
-      requestedMinutes: z.number().int().min(1).max(60).default(15)
-    }).parse(req.body);
-    await sendPlatformAction(res, () => service.createSupportRequest(req.user!, body, platformMutationContext(req)), "支持访问申请创建失败");
-  }));
-
-  app.post("/api/platform/v1/support-requests/:id/start-session", requireAuth, asyncRoute(async (req, res) => {
-    const service = platformServiceOrFail(res); if (!service) return;
-    await sendPlatformAction(res, () => service.startSupportSession(req.user!, req.params.id, platformMutationContext(req)), "支持会话启动失败");
-  }));
-
-  app.post("/api/platform/v1/support-requests/:id/:decision", requireAuth, asyncRoute(async (req, res) => {
-    const service = platformServiceOrFail(res); if (!service) return;
-    const decision = z.enum(["approve", "reject"]).parse(req.params.decision);
-    const body = z.object({ reviewNote: z.string().trim().min(3).max(500) }).parse(req.body);
-    await sendPlatformAction(res, () => service.reviewSupportRequest(req.user!, req.params.id, decision, body, platformMutationContext(req)), "支持访问审批失败");
-  }));
-
-  app.post("/api/platform/v1/support-sessions/:id/terminate", requireAuth, asyncRoute(async (req, res) => {
-    const service = platformServiceOrFail(res); if (!service) return;
-    const body = z.object({ reason: z.string().trim().min(2).max(500).optional() }).parse(req.body || {});
-    await sendPlatformAction(res, () => service.terminateSupportSession(req.user!, req.params.id, body, platformMutationContext(req)), "支持会话终止失败");
-  }));
-
-  app.get("/api/platform/v1/support-sessions/:id/resources/:resource", requireAuth, asyncRoute(async (req, res) => {
-    const service = platformServiceOrFail(res); if (!service) return;
-    const resource = z.enum(["customers", "leads", "deals", "daily-reports"]).parse(req.params.resource);
-    await sendPlatformAction(res, () => service.readSupportResource(req.user!, req.params.id, resource, platformMutationContext(req)), "支持数据读取失败");
-  }));
-
-  app.get("/api/platform/v1/health", requireAuth, asyncRoute(async (req, res) => {
-    const service = platformServiceOrFail(res); if (!service) return;
-    await sendPlatformAction(res, () => service.getHealth(req.user!), "服务健康读取失败");
-  }));
-
-  app.get("/api/platform/v1/audit", requireAuth, asyncRoute(async (req, res) => {
-    const service = platformServiceOrFail(res); if (!service) return;
-    const limit = z.coerce.number().int().min(1).max(500).default(100).parse(req.query.limit);
-    await sendPlatformAction(res, () => service.listAudit(req.user!, limit), "平台审计读取失败");
-  }));
+  // 批次2: 移除平台运营后台路由（/api/platform/v1/*：平台租户、平台人员、支持会话、平台审计等 SaaS 多租户专属端点）。
+  // 原实现在 iam/platform-operations-service.ts（本批已删除），恢复方式见批次2执行记录。
 
   app.get("/api/iam/capabilities", requireAuth, asyncRoute(async (req, res) => {
     const loadSnapshot = getStore().getIamCapabilitySnapshot;

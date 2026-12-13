@@ -79,7 +79,7 @@ import {
   maintenanceMatrixPresets, readMaintenanceMatrixInputs
 } from "./modules/sales-training";
 import { loadAccessControl, loadTrialAccounts } from "./modules/access-control";
-import { refreshApprovalCenter, refreshApprovalWorkflows, refreshPlatformOperations, setupApprovalEvents } from "./modules/platform-approvals";
+import { refreshApprovalCenter, refreshApprovalWorkflows, setupApprovalEvents } from "./modules/platform-approvals";
 import {
   applyAiProviderPreset, deleteAiConfig, loadOcrCard, newAiConfigDraft, recognizeOcrImage, removeOcrCard,
   saveAiConfig, testAiConfig, toggleAiConfigEnabled
@@ -92,7 +92,7 @@ import {
   renderOutreachJourneyPage
 } from "./modules/outreach";
 import { bindExchangeEvents, loadExchangeData } from "./modules/exchange";
-import { bindLeadAdsEvents, loadLeadAdsData } from "./modules/lead-ads";
+// 批次2: 移除 modules/lead-ads 与 modules/wecom（社交运营/企微/广告模块已删除）
 import { bindSalesSkillCenterEvents, loadSalesSkillCenter } from "./modules/sales-skill-center";
 import { type ConfirmActionOptions, type ModalOptions, api, setButtonPending, toast } from "./modules/ui";
 import {
@@ -137,7 +137,6 @@ import {
   fillDocumentPackagesFromItems, setDocumentWorkspaceMode, setQuoteHistoryMode, submitDocumentApproval, syncCustomCFieldsVisibility,
   syncShippingCostLabel, updateActiveDocument, pickDocumentPackagingPlan, clearDocumentPackagingPlan
 } from "./modules/trade-documents";
-import { syncWecomMessages } from "./modules/wecom";
 import { openKnowledgeModal, refreshKnowledgeAssets, renderKnowledge } from "./modules/knowledge";
 import { bindKbTrainingEvents, loadKbTraining, stopKbTrainingPoll } from "./modules/kb-training";
 import {
@@ -259,7 +258,6 @@ export const state: AppState = {
   quoteHistoryMode: "records",
   quoteProductAnalysis: undefined,
   quoteHistoryFocusId: "",
-  wecomMessages: [],
   dailyReports: [],
   dailyReportOwners: [],
   dailyReportCanViewTeam: false,
@@ -3309,7 +3307,7 @@ function installEvents() {
     qs<HTMLElement>(selector)?.addEventListener("input", () => renderQuestionBankRows(state.examQuestions));
     qs<HTMLElement>(selector)?.addEventListener("change", () => renderQuestionBankRows(state.examQuestions));
   });
-  qs<HTMLButtonElement>("#wecom .page-head .btn.primary")?.addEventListener("click", () => void syncWecomMessages());
+  // 批次2: 移除 #wecom「立即同步」按钮绑定（企微会话视图区块已随批次2注释隐藏）
   qs<HTMLButtonElement>("#aiSaveButton")?.addEventListener("click", (event) => void saveAiConfig(event.currentTarget as HTMLButtonElement));
   qs<HTMLButtonElement>("#aiTestButton")?.addEventListener("click", (event) => void testAiConfig(event.currentTarget as HTMLButtonElement));
   qs<HTMLButtonElement>("#agentPlanButton")?.addEventListener("click", () => void createAgentPlan());
@@ -4461,10 +4459,7 @@ export function activateNavView(view: string, after?: () => void) {
   if (view === "exchange") {
     void loadExchangeData();
   }
-  if (view === "lead-ads") {
-    bindLeadAdsEvents();
-    void loadLeadAdsData();
-  }
+  // 批次2: 移除 lead-ads 视图加载逻辑（表单线索模块已删除）
   if (view === "dashboard") requestDashboardRefresh();
   if (view === "file-center") void loadFileCenter();
   if (view === "todo") {
@@ -4569,9 +4564,7 @@ export function activateNavView(view: string, after?: () => void) {
   if (isAccessControlView(view)) {
     void loadAccessControl();
   }
-  if (view === "platform-operations") {
-    void refreshPlatformOperations();
-  }
+  // 批次2: 移除平台运维视图数据加载（refreshPlatformOperations 已随平台运营后台移除；platform-operations 视图区块已注释隐藏）
   if (view === "approval-center") {
     void refreshApprovalCenter();
   }

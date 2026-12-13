@@ -246,14 +246,14 @@ export const viewPermissionRequirements: Record<string, string> = {
   "outreach-journey": "prospect.read",
   "integration-center": "integration.read",
   exchange: "integration.read",
-  "lead-ads": "lead.read",
+  // 批次2: 移除 "lead-ads" 视图权限项（表单线索视图已移除）
   leads: "lead.read",
   customers: "customer.read",
   suppliers: "supplier.read",
   "packaging-plans": "packaging.read",
   "customer-pool": "customer.pool.claim",
   whatsapp: "communication.read",
-  wecom: "communication.read",
+  // 批次2: 移除 wecom 视图权限项（企微会话视图已移除）
   pipeline: "deal.read",
   documents: "document.read",
   "file-center": "training.read",

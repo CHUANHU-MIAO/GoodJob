@@ -279,8 +279,7 @@ export function resolveTopbarSearchView(rawValue: string) {
     ["commission", "commission"],
     ["报表", "reports"],
     ["report", "reports"],
-    ["企业微信", "wecom"],
-    ["微信", "wecom"],
+    // 批次2: 移除「企业微信」视图导航关键词（企微会话视图已移除；消息推送中心的配置入口在系统设置/集成中心）
     ["日报", "daily-reports"],
     ["daily report", "daily-reports"],
     ["通知", "inbox"],

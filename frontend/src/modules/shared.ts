@@ -20,7 +20,7 @@ import {
   type ProspectQualificationViewApi, type ProspectScheduleApiRecord, type ProspectStrategySuggestion,
   type QuoteHistoryResponse, type Reminder, type Role, type SalesDistillation, type SalesDistillationSource,
   type PackagingPlan, type PackagingPlanScope, type SalesPlaybookActivation, type SalesTrainingRun, type Shipment, type Supplier, type SupplierStatus, type Todo,
-  type TradeDocument, type User, type WebsiteOpportunity, type WecomMessage, type WhatsAppBinding,
+  type TradeDocument, type User, type WebsiteOpportunity, type WhatsAppBinding,
   type WhatsAppMessage, type WhatsAppModes, type WhatsAppThread
 } from "./models";
 import { type OutreachBatchView } from "./outreach";
@@ -94,7 +94,6 @@ export interface AppState {
   quoteHistoryMode: "records" | "product";
   quoteProductAnalysis: QuoteHistoryResponse["productAnalysis"];
   quoteHistoryFocusId: string;
-  wecomMessages: WecomMessage[];
   dailyReports: DailyReport[];
   dailyReportOwners: CollaborationUser[];
   dailyReportCanViewTeam: boolean;
@@ -280,7 +279,7 @@ export interface LeadAiParsed {
 let profileDevelopmentEmailRequestId = "";
 export const developmentEmailScenarioDrafts = new Map<DevelopmentEmailScenario, Pick<DevelopmentEmailDraft, "subject" | "body" | "engine"> & { aiGenerated: boolean }>();
 export const appliedAgentUiSteps = new Set<string>();
-export type PlatformTab = "overview" | "tenants" | "support" | "operators" | "health" | "audit";
+// 批次2: 移除 PlatformTab 类型定义（平台运维视图已随平台运营后台移除）。
 let ocrBatchId = "";
 export let ocrBatchJobs: OcrJob[] = [];
 
@@ -294,7 +293,7 @@ export const viewLabels: Record<string, string> = {
   "ai-agent": "AI Agent",
   "integration-center": "集成中心",
   exchange: "对接中心",
-  "lead-ads": "表单线索",
+  // 批次2: 移除 "lead-ads" 视图标题（表单线索视图已移除）
   "approval-center": "审批中心",
   "approval-workflows": "审批设置",
   "sales-distillation": "销售训练",
@@ -325,7 +324,7 @@ export const viewLabels: Record<string, string> = {
   "kb-training": "知识库训练",
   exam: "在线考试",
   "question-bank": "题库维护",
-  wecom: "企业微信",
+  // 批次2: 移除 wecom 视图标题（企微会话视图已移除）
   "daily-reports": "团队日报",
   inbox: "消息通知",
   tools: "小工具",

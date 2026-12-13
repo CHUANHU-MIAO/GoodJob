@@ -193,7 +193,6 @@ import type { CompanyProfile, DocumentDefaultProfile, DocumentLetterhead, Docume
 import type { IamCapabilitySnapshot } from "./iam/iam-capabilities.js";
 import { buildLegacyCapabilitySnapshot } from "./iam/iam-capabilities.js";
 import type { IamManagementService } from "./iam/iam-management-service.js";
-import type { PlatformOperationsService } from "./iam/platform-operations-service.js";
 import type { PlatformMfaService } from "./iam/platform-mfa.js";
 import { createMemoryApprovalService, type ApprovalService } from "./iam/approval-service.js";
 
@@ -431,7 +430,6 @@ export interface CrmStore {
   validateIamSession?(actor: SessionUser): Promise<{ valid: boolean; message?: string }>;
   resolveIamDataScope?(actor: SessionUser, permissionCode: string): Promise<{ tenantWide: boolean; ownerIds: string[] }>;
   iamManagement?: IamManagementService;
-  platformOperations?: PlatformOperationsService;
   platformMfa?: PlatformMfaService;
   approvalOperations?: ApprovalService;
   reloadIamUsers?(): Promise<void>;

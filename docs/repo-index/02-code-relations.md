@@ -17,7 +17,7 @@
 - 全局中间件与闸门在 `server-core.ts`：helmet（:335）、CORS（:346）、`/whatsapp-plugin/api` → `communicationProxy.web` 反代（:352-355）、`/api` 限流 `apiLimiter`（:402）、`/api/integrations` → `integrationHttpRouter`（:413，来自 `backend/src/integrations/integration-http-routes.ts`）、以及按路径前缀批量挂 `requireAuth` + IAM 权限闸（server-core.ts:490-544：customers/leads/deals/suppliers、ai-background-research、daily-reports、reports、dashboard、problems 等 15 组前缀）。
 - 所有路由 handler 均为 `app.get/post/put/patch/delete` 直挂（无 Express Router 子挂载，除 integrations），共享 `asyncRoute` 包装（server-core.ts:654）。
 
-### 1.2 路由文件清单（30 个文件，按注册顺序；约 704 个端点）
+### 1.2 路由文件清单（批次2 后 28 个文件，按注册顺序；原文 30 个文件、约 704 个端点）
 
 计数口径：文件内 `app.<method>(...)` 出现次数（grep 统计）。
 
@@ -31,13 +31,13 @@
 | 6 | outreach.ts | 26 | `/api/outreach-plans`、`/api/prospect-outreach-batches`、`/api/auto-flow/*`、`/api/outreach-journey/*` | 发信方案、搜客发信批次（含 approve）、自动流获客、触达旅程 |
 | 7 | deals.ts | 16 | `/api/deals`、`/api/deal-recommendations/*` | 商机 CRUD、阶段推进、包装方案关联、成交/输单、海关单据生成 |
 | 8 | workspace.ts | 61 | `/api/todos`、`/api/memos`、`/api/reminders`、`/api/plan-tasks|templates`、`/api/problems|competitors|case-studies|peers`、`/api/daily-reports`、`/api/internal-messages` | 协作工作台：待办/备忘/提醒/计划/问题/同行/案例/日报/站内信 |
-| 9 | iam.ts | 59 | `/api/v1/*`（members、roles、organization-units、approval-*）、`/api/accounts`、`/api/access-control/overview`、`/api/platform/v1/*` | 账号、角色、组织单元、临时授权、审批流实例/任务、平台租户与运维 |
+| 9 | iam.ts | 59→~39 | `/api/v1/*`（members、roles、organization-units、approval-*）、`/api/accounts`、`/api/access-control/overview` | 账号、角色、组织单元、临时授权、审批流实例/任务（批次2移除 `/api/platform/v1/*` 平台租户与运维端点） |
 | 10 | customers.ts | 25 | `/api/customers`、`/api/suppliers`、`/api/customers/intake/*`、`/api/customer-intelligence/*`、`/api/import-export/*` | 客户/供应商 CRUD、认领与释放、进门件解析（OCR）、客户情报建议、导入导出 |
 | 11 | ai-engine.ts | 8 | `/api/ai-engine/*`、`/api/ai-background-research`、`/api/tender-daily/*` | 本机 CLI AI 引擎 acquire/任务查询、设置、后台研究、招标日报 |
 | 12 | leads.ts | 18 | `/api/leads`、`/api/website-leads`、`/api/leads/:id/*` | 线索 CRUD、分派（单个/批量）、活动、转商机、发信、社交触达、网站线索进入 |
-| 13 | lead-ads.ts | 4 | `/api/lead-ads/*` | Facebook Lead Ads webhook、设置与线索列表 |
-| 14 | notify.ts | 3 | `/api/notify/wecom` | 企业微信通知配置与测试 |
-| 15 | social.ts | 16 | `/api/social/*`（meta/oauth、pages、webhook、forms） | Meta 社交集成 OAuth、主页/表单订阅与回填、数据删除状态 |
+| ~~13~~ | lead-ads.ts | ~~4~~ | ~~`/api/lead-ads/*`~~ | **批次2移除**：Facebook Lead Ads webhook 路由文件已删除，server.ts 停止注册 |
+| 14 | notify.ts | 3 | `/api/notify/wecom` | 企业微信通知配置与测试（批次2保留：属消息推送中心，非社交运营入口） |
+| ~~15~~ | social.ts | ~~16~~ | ~~`/api/social/*`~~ | **批次2移除**：Meta 社交集成路由文件已删除，server.ts 停止注册 |
 | 16 | commission.ts | 18 | `/api/commission/*` | 提成产品/规则、销售记录（含从 deals 同步）、计算与锁定/复核、导出 |
 | 17 | kb.ts | 15 | `/api/kb/training/*` | 知识库训练：抽取、运行、候选评审/发布/撤销、知识库条目 |
 | 18 | exchange.ts | 8 | `/api/exchange/*` | 对接中心：外部对接端点、出站发送、入站 webhook、消息列表 |
@@ -132,7 +132,7 @@
 ### 4.3 只读 vs 对外写（客观区分）
 
 - 只读/内部写：provider 抓取、网站探测、身份引导、contact enrichment、ICP 评估——只写本系统 store（websiteOpportunities、prospect* 集合）。
-- **对外写**：① 开发信/批次发信链路 `dispatchOutboundEmail`（server-core.ts:1216）→ 真实 SMTP；② WhatsApp/企业微信消息发送（routes/communication.ts）；③ Meta 表单回填 `social.ts`（读取 FB API，回写本系统）；④ `sendProspectBatchEmail`（server-core.ts:1425）。发信受发件邮箱池轮换与单邮箱日限额保护（server-core.ts:6978-7029）。
+- **对外写**：① 开发信/批次发信链路 `dispatchOutboundEmail`（server-core.ts:1216）→ 真实 SMTP；② WhatsApp/企业微信消息发送（routes/communication.ts）；③ ~~Meta 表单回填 `social.ts`~~（批次2移除）；④ `sendProspectBatchEmail`（server-core.ts:1425）。发信受发件邮箱池轮换与单邮箱日限额保护（server-core.ts:6978-7029）。
 
 ---
 
@@ -163,7 +163,7 @@
 ## 6. 前端视图 ↔ 模块 ↔ API 映射
 
 - 视图声明：`frontend/index.html` 内 `data-view` 属性（约 57 个去重值：dashboard、leads、pipeline、whatsapp、mail-center、exchange、lead-finder、auto-flow、prospect-list、lead-ads、customers、orders、customer-pool、peers、reminders、suppliers、packaging-plans、plan-growth、memos、todo、ai-agent、approval-center、integration-center、maintenance-center、sales-skill-center、commission、reports、shipments、global-map、tools、sales-distillation、knowledge、kb-training、exam、wecom、daily-reports、agent-skills、ai-config、approval-workflows、cases、competitors、database-maintenance、documents、file-center、logs、leaderboard、member-authorization、member-management、organization-structure、permission-audit、profile、products、role-management、settings、theme、ui-access、customer-pool 等）。
-- 有独立模块的视图（frontend/src/modules/*.ts，共 56 个文件）：agent.ts、ai-engine-settings.ts、auth.ts、commission.ts、customers.ts、customer-detail.ts、deals.ts、exchange.ts、exams.ts、file-center.ts、kb-training.ts、knowledge.ts、lead-ads.ts、lead-finder.ts、leads.ts、mail-center.ts、orders.ts、outreach.ts、packaging-plans.ts、prospecting.ts、reports.ts、shipments.ts、social.ts、suppliers.ts、tools.ts、trade-documents.ts、wecom.ts、whatsapp.ts、workspace.ts、dashboard.ts 等。
+- 有独立模块的视图（frontend/src/modules/*.ts，批次2 后 53 个文件）：agent.ts、ai-engine-settings.ts、auth.ts、commission.ts、customers.ts、customer-detail.ts、deals.ts、exchange.ts、exams.ts、file-center.ts、kb-training.ts、knowledge.ts（批次2 吸收原 wecom.ts 的知识资产辅助函数）、lead-finder.ts、leads.ts、mail-center.ts、orders.ts、outreach.ts、packaging-plans.ts、prospecting.ts、reports.ts、shipments.ts、suppliers.ts、tools.ts、trade-documents.ts、whatsapp.ts、workspace.ts、dashboard.ts 等（批次2移除：social.ts、wecom.ts、lead-ads.ts）
 - 共享/无独立模块的视图走 `shared.ts` + prototype-api.ts（如 memos、todo、peers、problems、theme、profile）。
 - 顶层特化模块：src/planet.ts、src/prospect-radar.ts、src/customer-map.ts、src/lead-ai-search.ts、src/lead-source-selection.ts、src/mysql-dump-import.ts、src/self-test.ts、src/integrations/（子目录）。
 - **导航降级现状（批次0）**：index.html 中 5 个导航入口已注释隐藏，注释均标"批次0: 导航降级，恢复方式见批次0执行记录"——
@@ -172,7 +172,8 @@
   - commission（提成对账）：index.html:26436-26438
   - exam（在线考试）：index.html:26452-26454
   - wecom（企业微信）：index.html:26455-26457
-  对应的视图代码与后端路由（commission.ts 18 端点、knowledge-exams.ts 34 端点、communication.ts wecom 组、lead-ads.ts 4 端点）仍完整保留，仅导航不可达。执行记录见 `docs/goodjob-assessment/15-batch0-execution-record-2026-12-13.md`。
+  对应的视图代码与后端路由（commission.ts 18 端点、knowledge-exams.ts 34 端点、communication.ts wecom 组）仍完整保留，仅导航不可达。执行记录见 `docs/goodjob-assessment/15-batch0-execution-record-2026-12-13.md`。
+- **批次2 后续处置**：index.html 中 lead-ads（表单线索）、wecom（企业微信）、platform-operations（平台运营后台）三个视图区块已整块注释隐藏（注释标"批次2"），对应模块文件 frontend/src/modules/{lead-ads,wecom,social}.ts 与后端 routes/{lead-ads,social}.ts 已物理删除；iam.ts 的 `/api/platform/v1/*` 平台运营端点已移除。执行记录见 `docs/goodjob-assessment/18-batch2-execution-record.md`。
 
 ---
 
@@ -241,3 +242,11 @@
 7. **whatsapp-plugin 反代目标进程**的启动方式与协议（server-core.ts:352 只见代理侧）。
 8. **测试文件（155 个 *-test.ts）与被测模块的映射**未纳入。
 9. `agent-runtime-architecture-test.ts`、`agent-api-contracts.ts` 等契约文件的约束内容与运行方式的精确核对。
+
+---
+
+## 更新记录
+
+| 日期 | 触发 commit | 更新范围 | 执行 Agent |
+| --- | --- | --- | --- |
+| 2026-12-13 | 本批（批次2） | 路由注册表变化：lead-ads.ts(#13)、social.ts(#15) 标注批次2移除，路由文件 30→28；iam.ts 平台运营端点 `/api/platform/v1/*` 移除；前端视图模块 social/wecom/lead-ads 删除、platform-approvals 移除平台运维层 | 批次2 执行 Agent |

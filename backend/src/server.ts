@@ -24,7 +24,6 @@ import { registerIamRoutes } from "./routes/iam.js";
 import { registerCustomersRoutes } from "./routes/customers.js";
 import { registerAiEngineRoutes } from "./routes/ai-engine.js";
 import { registerLeadsRoutes } from "./routes/leads.js";
-import { registerLeadAdsRoutes } from "./routes/lead-ads.js";
 import { registerCommissionRoutes } from "./routes/commission.js";
 import { registerKbRoutes } from "./routes/kb.js";
 import { registerExchangeRoutes } from "./routes/exchange.js";
@@ -40,7 +39,6 @@ import { registerLeadFinderRoutes } from "./routes/lead-finder.js";
 import { registerProspectingRoutes } from "./routes/prospecting.js";
 import { registerReportsRoutes } from "./routes/reports.js";
 import { registerNotifyRoutes } from "./routes/notify.js";
-import { registerSocialRoutes } from "./routes/social.js";
 
 registerCommunicationRoutes(app);
 registerProspectListRoutes(app);
@@ -54,9 +52,8 @@ registerIamRoutes(app);
 registerCustomersRoutes(app);
 registerAiEngineRoutes(app);
 registerLeadsRoutes(app);
-registerLeadAdsRoutes(app);
+// 批次2: 停止注册社交运营/广告路由 registerLeadAdsRoutes（routes/lead-ads.ts 已删除）与 registerSocialRoutes（routes/social.ts 已删除），恢复方式见批次2执行记录。
 registerNotifyRoutes(app);
-registerSocialRoutes(app);
 registerCommissionRoutes(app);
 registerKbRoutes(app);
 registerExchangeRoutes(app);

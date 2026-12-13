@@ -75,9 +75,7 @@ import { ensureIamFoundationSchema } from "./iam/iam-foundation.js";
 import { loadIamCapabilitySnapshot } from "./iam/iam-capabilities.js";
 import { createIamManagementService } from "./iam/iam-management-service.js";
 import { createMysqlApprovalService, ensureApprovalIndexes, ensureApprovalSchema } from "./iam/approval-service.js";
-import { createPlatformOperationsService } from "./iam/platform-operations-service.js";
 import { createPlatformMfaService } from "./iam/platform-mfa.js";
-import { ensureIamBusinessTenantProjection } from "./iam/iam-business-tenant-migration.js";
 import { MysqlIntegrationControlRepository } from "./integrations/integration-control-repository.js";
 import { MysqlLocalRunnerRepository } from "./integrations/local-runner-repository.js";
 import { LocalRunnerService } from "./integrations/local-runner-service.js";
@@ -661,7 +659,6 @@ export async function createMysqlStore(
   await ensureIamFoundationSchema(pool);
   await ensureApprovalSchema(pool);
   await ensureApprovalIndexes(pool);
-  await ensureIamBusinessTenantProjection(pool);
   await ensureOrganizationIdentitySchema(pool);
   await ensureOrganizationIdentityConflictReviewSchema(pool);
   await ensureOrganizationRelationSchema(pool);
@@ -1745,7 +1742,6 @@ export async function createMysqlStore(
       return { tenantWide: false, ownerIds: [...ownerIds] };
     },
     iamManagement: createIamManagementService(pool),
-    platformOperations: createPlatformOperationsService(pool),
     platformMfa: createPlatformMfaService(pool),
     approvalOperations: createMysqlApprovalService(pool),
     reloadIamUsers: async () => {
@@ -2340,7 +2336,6 @@ export async function migrateMysqlSchema(input: {
     await ensureIamFoundationSchema(pool);
     await ensureApprovalSchema(pool);
     await ensureApprovalIndexes(pool);
-    await ensureIamBusinessTenantProjection(pool);
     await ensureOrganizationIdentitySchema(pool);
     await ensureOrganizationIdentityConflictReviewSchema(pool);
     await ensureOrganizationRelationSchema(pool);

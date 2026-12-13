@@ -41,8 +41,8 @@ npm workspaces（根 `package.json`，name: `goodjob-crm`，version 0.1.0，lice
 
 | 目录 | 内容 |
 |---|---|
-| `backend/src/routes/` | 30 个路由文件：agent、ai-engine、auth、commission、communication、customers、deals、duplicates、exchange、files、iam、kb、knowledge-exams、lead-ads、lead-finder、leads、mail、notify、orders、organizations、outreach、packaging-plans、prospect-list、prospecting、reports、social、system、tools、trade-documents、workspace |
-| `backend/src/iam/` | IAM 权限体系：iam-foundation、iam-capabilities、iam-authorization-engine、custom-role、approval-graph/approval-service、platform-mfa、platform-operations-service、iam-business-tenant-migration |
+| `backend/src/routes/` | 28 个路由文件（批次2 移除 lead-ads.ts、social.ts）：agent、ai-engine、auth、commission、communication、customers、deals、duplicates、exchange、files、iam、kb、knowledge-exams、lead-finder、leads、mail、notify、orders、organizations、outreach、packaging-plans、prospect-list、prospecting、reports、system、tools、trade-documents、workspace |
+| `backend/src/iam/` | IAM 权限体系：iam-foundation、iam-capabilities、iam-authorization-engine、custom-role、approval-graph/approval-service、platform-mfa（单企业 MFA 保留；批次2 移除 platform-operations-service.ts 与 iam-business-tenant-migration.ts） |
 | `backend/src/integrations/` | 集成平台：integration-service/repository/webhook/oauth/queue/credential-vault/mysql-schema（21 张 `integration_*` 表）、local-runner-*、connector-catalog |
 | `backend/src/kb-training/` | 知识库训练：kb-knowledge-base-service、kb-source-extract、kb-training-service/prompt/repository、pdf-ocr |
 | `backend/src/exchange/` | 汇率 exchange-repository |
@@ -53,7 +53,7 @@ npm workspaces（根 `package.json`，name: `goodjob-crm`，version 0.1.0，lice
 - **AI / Agent**：ai-agent、ai-model-runtime、ai-engine-{settings,prompts,jobs,service}、ai-search-provider、ai-web-search-policy、ai-http-security、agent-{goal,turn-decision,jobs,memory,knowledge,skills,triggers,mission-state,mission-verifier,recovery,workflow,benchmark,api-contracts,api-policy,internal-http,intent-corpus,model-governance,job-security}
 - **搜客 / Prospect**：prospect-*（约 50 个文件：campaigns、runs、scheduler、worker、super-search、deep-mining、execution-kernel、qualification、outreach-batch/plan、coverage-memory、identity-bootstrap、lead-conversion、provider-dispatcher、queue-coordinator 等）
 - **数据提供方 Provider**：un-comtrade-provider、us-census-trade-provider、sec-edgar-provider、eurostat-comext-provider、world-bank-procurement-provider、uk-contracts-finder-provider、eu-ted-provider、google-places-provider、public-company/procurement-providers、wikidata-website-provider、provider-{catalog,contract,runtime,http-client,response-cache,request-logging,network-security}
-- **邮件 / 沟通**：mail-center、inbound-mail-watcher、email-tracking、outbound-security、sender-mailbox、sent-folder-archive、development-email-{skill,reply-stats}、outreach-{sequences,email-sequencer,journey,send-summary}、email-touchpoints、wecom-{command-gateway,command-http,push}、social-meta、whatsapp-service、whatsapp-followup-sync
+- **邮件 / 沟通**：mail-center、inbound-mail-watcher、email-tracking、outbound-security、sender-mailbox、sent-folder-archive、development-email-{skill,reply-stats}、outreach-{sequences,email-sequencer,journey,send-summary}、email-touchpoints、wecom-{command-gateway,command-http,push}（保留：wecom-push 为消息推送中心、wecom-command-gateway 被批次4通信模块引用；批次2 移除 social-meta、lead-ads-ingress 系列）、whatsapp-service、whatsapp-followup-sync
 - **客户 / 线索**：customers 相关（customer-intake-parse、customer-intelligence、customer-maintenance、customer-public-pool）、lead-{assignment,finder-launch,ads-ingress,providers,source-selection 前端}、leads 系列、organization-{relations,strong-identity,identity-conflict-review}
 - **交易 / 单证**：trade-document-{ocr,import,recognition-template}、order-service、shipment-ocr、customs-export、exchange-rates、quote-history、packaging-plan-repository、tracking-provider
 - **文件 / 文档**：file-{storage,derive,share,bundle}、excel-preview、office-document-text、business-card-ocr、advanced-document-templates
@@ -82,9 +82,9 @@ npm workspaces（根 `package.json`，name: `goodjob-crm`，version 0.1.0，lice
 - `frontend/index.html`：**38,660 行**的单文件主 UI（HTML+内联 CSS/JS），前端主界面载体。
 - `frontend/src/modules/`：**56 个模块**，合计 63,229 行。按 data-view 域分组：
   - **数据/看板**：dashboard(1,828)、insights、reports、models(3,761)、events、logs、navigation、shared、ui、date-time-picker、ec-charts
-  - **客户/线索**：customers、customer-detail(1,548)、customer-intake、leads、lead-sources、lead-finder(3,159)、lead-ads、suppliers、contacts 相关
+  - **客户/线索**：customers、customer-detail(1,548)、customer-intake、leads、lead-sources、lead-finder(3,159)、suppliers、contacts 相关（批次2 移除 lead-ads）
   - **搜客**：prospecting(3,812)、prospect-radar（src 根）、lead-ai-search（src 根）、auto-flow(4,932)
-  - **沟通**：mail-center(4,105)、whatsapp(487)、wecom、notify-wecom、development-email、outreach(2,183)、maintenance-center
+  - **沟通**：mail-center(4,105)、whatsapp(487)、notify-wecom、development-email、outreach(2,183)、maintenance-center（批次2 移除 wecom、social 视图模块）
   - **交易**：deals(1,941)、orders(2,335)、trade-documents(4,374)、container-load、shipments、packaging-plans、exchange、products、commission
   - **知识/培训**：kb-training(2,219)、knowledge、exams、sales-training、sales-skill-center
   - **系统**：auth、access-control、profile、platform-approvals、plan-tasks、workspace(1,693)、file-center、database-maintenance、collaboration、tools、ai-engine-settings、agent(1,884)、integration 相关
@@ -220,3 +220,11 @@ npm workspaces（根 `package.json`，name: `goodjob-crm`，version 0.1.0，lice
 7. **docs/repo-index/02 号文档缺失**：任务提示提及 00–02，实际仅有 00 与 03；02 是否计划中/已被合并，需主 Agent 确认。
 8. **deploy-ubuntu.sh（690 行）流程**：未逐步骤摘要。
 9. **测试规模**：backend 有 173 个 *-test.ts，`npm test` 为巨型串联命令（单个 script 行内约 100 项），未统计测试断言总数。
+
+---
+
+## 更新记录
+
+| 日期 | 触发 commit | 更新范围 | 执行 Agent |
+| --- | --- | --- | --- |
+| 2026-12-13 | 本批（批次2） | 批次2 移除 SaaS/租户专属与社交运营入口：routes/lead-ads.ts、routes/social.ts、lead-ads-ingress 系列、iam/platform-operations-service.ts、iam-business-tenant-migration.ts、frontend modules social/wecom/lead-ads；routes 目录 30→28 个文件；platform-approvals.ts 移除平台运维层 | 批次2 执行 Agent |

@@ -392,15 +392,7 @@ define("PUT /api/notify/wecom", objectSchema([], {
   })
 }), "维护企业微信消息推送配置（自建应用或群机器人）：Secret 与群机器人地址只写不读、加密存储。启用自建应用时必须填全 CorpID / AgentID / Secret 并至少有一个接收人，否则拒绝。");
 define("POST /api/notify/wecom/test", emptySchema, "用已保存的企业微信配置发一条测试消息，验证推送链路是否连通。不改配置、不发信、不影响业务数据。");
-define("PUT /api/social/meta/app", objectSchema(["appId"], {
-  appId: string({ maxLength: 20 }), appSecret: string({ maxLength: 120 }),
-  graphVersion: string({ maxLength: 10 }), leadOwnerId: string({ maxLength: 100 })
-}), "维护团队 Meta（Facebook / Instagram）应用配置：App Secret 只写不读、加密保存；换 App ID 会让已授权连接失效并要求重新授权。");
-define("POST /api/social/meta/oauth/start", emptySchema, "生成 Meta OAuth 授权地址，供人工在浏览器里完成授权。只返回地址，不写库、不代表已连接。");
-define("POST /api/social/meta/connections/{id}/refresh", emptySchema, "刷新一条 Meta 连接的访问令牌；令牌过期或权限变更后使用。");
-define("DELETE /api/social/meta/connections/{id}", emptySchema, "断开并删除一条 Meta 连接；之后该主页的表单线索不再进入 CRM。");
-define("POST /api/social/meta/pages/{pageId}/leadgen/subscribe", objectSchema([], { subscribe: boolean() }), "为指定主页开启或关闭 leadgen 事件订阅，让新表单线索实时进入 CRM。");
-define("POST /api/social/meta/forms/{formId}/backfill", objectSchema([], { pageId: string({ maxLength: 120 }) }), "回填指定表单已提交的线索；按表单与时间窗口去重，不会重复建线索。");
+// 批次2: 移除 /api/social/meta/* 五条 Agent 合同定义——Meta 社交集成路由（routes/social.ts）已随社交运营入口移除。
 define("POST /api/ai-background-research", objectSchema(["entityType", "entityId"], { entityType: oneOf("lead", "customer", "prospect"), entityId: string({ minLength: 1, maxLength: 120 }), source: oneOf("crm", "ai", "cli"), runnerId: string({ maxLength: 80 }) }), "执行客户、线索或搜客候选背调，可能访问外部来源，必须确认目标对象。source 省略时用团队「默认背调来源」；source=cli 表示交给本机已配对的 CLI 联网调研，此时本机必须先有一台在线 Runner。");
 define("PUT /api/ai-engine/settings", objectSchema([], { researchSource: oneOf("crm", "ai", "cli"), emailSource: oneOf("template", "ai", "cli"), cliAdapter: oneOf("workbuddy", "codex"), cliWorkspace: string({ maxLength: 1000 }), cliTimeoutSeconds: integer({ minimum: 60, maximum: 86400 }), runnerId: string({ maxLength: 80 }) }), "修改团队级的 AI 执行来源设置（默认背调来源、默认开发信来源、CLI 适配器/工作目录/超时）。这是团队共享配置，会改变其他人下次执行背调与开发信的默认引擎，必须确认后再提交。");
 define("POST /api/ai-engine/acquire", objectSchema([], { goal: string({ maxLength: 500 }), productKeywords: string({ maxLength: 300 }), countries: string({ maxLength: 200 }), industry: string({ maxLength: 200 }), customerType: string({ maxLength: 200 }), excludeKeywords: string({ maxLength: 200 }), limit: integer({ minimum: 1, maximum: 30 }), runnerId: string({ maxLength: 80 }) }), "用本机已配对的 CLI 按获客技能口径执行一次客户搜寻（只用公开来源、先核实再产出），结果自动同步进候选清单。goal、productKeywords、industry 至少填一项；响应里 acquisition.created 是实际新增的候选数量。");

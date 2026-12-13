@@ -14,7 +14,7 @@ import {
   EXCHANGE_RATE_REFRESH_MS, type Exam, type ExamCandidate, type ExamReport, type ImportExportJob, type KnowledgeAsset,
   type Lead, type LeadProviderStatus, type Memo, type MonthlySalesRecord, type OcrJob, type Peer, type PlanTask,
   type PlanTemplate, type ProblemItem, type Product, type ProspectAssignee, type Reminder, type Shipment,
-  type TodayExchangeRates, type Todo, type TradeDocument, type User, type WebsiteOpportunity, type WecomMessage
+  type TodayExchangeRates, type Todo, type TradeDocument, type User, type WebsiteOpportunity
 } from "./models";
 import { renderCustomerPool, renderCustomers } from "./customers";
 import {
@@ -30,7 +30,7 @@ import { loadIdentityConflicts, loadProspectFeedback, loadProspectSchedules, ren
 import { cliWaitPanelHtml, startCliWaitTicker } from "./ai-engine-settings";
 import { loadAgentConversations, loadAgentRuns, renderAgent } from "./agent";
 import { renderAccounts } from "./access-control";
-import { loadIamCapabilities, refreshPlatformOperations } from "./platform-approvals";
+import { loadIamCapabilities } from "./platform-approvals";
 import { renderAiConfig, renderOcr } from "./tools";
 import { api, setButtonPending, toast } from "./ui";
 import { renderLeads } from "./leads";
@@ -38,7 +38,7 @@ import { formatDateTime, refreshClosedDeals, renderPipeline } from "./deals";
 import { renderCommission } from "./commission";
 import { openReminderTaskResult, renderCaseStudies, renderCompetitors, renderPeers, renderProblems, renderReminders } from "./workspace";
 import { renderJobs, renderTradeDocuments } from "./trade-documents";
-import { renderWecom } from "./wecom";
+// 批次2: 移除 renderWecom（企微会话视图模块 modules/wecom.ts 已删除）
 import { renderKnowledge } from "./knowledge";
 import { renderProducts } from "./products";
 import { renderShipments } from "./shipments";
@@ -57,12 +57,9 @@ let leadProvidersInFlight: Promise<void> | null = null;
 
 export async function refreshAll(user: User) {
   await loadIamCapabilities(user);
-  if (state.iamCapabilities?.source === "platform") {
-    await refreshPlatformOperations();
-    return;
-  }
+  // 批次2: 移除平台运维身份分支（refreshPlatformOperations 已随平台运营后台移除，平台身份回落到普通工作台渲染）
   renderDashboardCache(user);
-  const [summary, customers, publicCustomers, leadsResp, leadTrashResp, todos, deals, reminders, jobs, tradeDocs, documentDefaults, documentAssets, wecom, knowledge, exams, ocr, websiteOps, prospectAssignees, aiConfig, problems, memos, deletedMemos, planTasks, planTemplates, competitors, peers, caseStudies, commissionProducts, commissionRecords, commissionCalculations] = await Promise.all([
+  const [summary, customers, publicCustomers, leadsResp, leadTrashResp, todos, deals, reminders, jobs, tradeDocs, documentDefaults, documentAssets, knowledge, exams, ocr, websiteOps, prospectAssignees, aiConfig, problems, memos, deletedMemos, planTasks, planTemplates, competitors, peers, caseStudies, commissionProducts, commissionRecords, commissionCalculations] = await Promise.all([
     api<DashboardSummary>("/api/dashboard/summary"),
     api<{ customers: Customer[]; mineCount: number; publicCount: number }>("/api/customers"),
     api<{ customers: Customer[]; mineCount: number; publicCount: number }>("/api/customers?scope=public"),
@@ -75,7 +72,7 @@ export async function refreshAll(user: User) {
     api<{ documents: TradeDocument[] }>("/api/trade-documents"),
     api<{ profile: DocumentDefaultProfile; canManage: boolean }>("/api/document-defaults"),
     api<DocumentAssetsResponse>("/api/document-assets"),
-    api<{ messages: WecomMessage[] }>("/api/wecom/messages"),
+    // 批次2: 移除 /api/wecom/messages 拉取（企微会话视图已移除；后端该端点属批次4通信模块，保留）
     api<{ assets: KnowledgeAsset[] }>("/api/knowledge/assets"),
     api<{ exams: Exam[]; report: ExamReport; canManage: boolean; candidates: ExamCandidate[] }>("/api/exams"),
     api<{ job: OcrJob }>("/api/tools/ocr/jobs/current"),
@@ -113,7 +110,6 @@ export async function refreshAll(user: User) {
   state.documentDefaultProfile = documentDefaults.profile;
   state.documentDefaultsCanManage = documentDefaults.canManage;
   state.documentAssets = documentAssets;
-  state.wecomMessages = wecom.messages;
   state.knowledgeAssets = knowledge.assets;
   state.exams = exams.exams;
   state.examReport = exams.report;
@@ -178,7 +174,6 @@ export async function refreshAll(user: User) {
   renderReminders(reminders.reminders);
   renderJobs(jobs.jobs);
   renderTradeDocuments(tradeDocs.documents);
-  renderWecom(wecom.messages);
   renderKnowledge(knowledge.assets);
   renderExams(exams.exams);
   renderDashboardKnowledgePanels(knowledge.assets, exams.exams);
