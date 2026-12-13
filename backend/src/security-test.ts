@@ -308,21 +308,7 @@ try {
   }
   results.jobsIsolated = true;
 
-  const examDetail = await request("/api/exams/e1/detail", { headers: bearer(shirley.json.token) });
-  if (!examDetail.response.ok || examDetail.json.questions?.some((question: { answerIndex: number; answerIndexes: number[]; explanation: string }) =>
-    question.answerIndex !== -1 || question.answerIndexes.length || question.explanation
-  )) {
-    throw new Error("exam answers must be redacted before submission");
-  }
-  const forgedScore = await request("/api/exams/e1/submit", {
-    method: "POST",
-    headers: bearer(shirley.json.token),
-    body: JSON.stringify({ score: 100, answers: {} })
-  });
-  if (!forgedScore.response.ok || forgedScore.json.attempt?.score !== 0) {
-    throw new Error("exam score must be calculated by the server");
-  }
-  results.examScoreProtected = true;
+  // 批次3：在线考试已处置删除，考试脱敏/防伪造得分安全断言一并移除
 
   const salesApproval = await request("/api/trade-documents/td_seed_pi/approve", {
     method: "POST",
@@ -739,13 +725,8 @@ try {
   const tenantCompetitorId = `competitor_${tenantSuffix}`;
   const tenantCaseId = `case_${tenantSuffix}`;
   const tenantKnowledgeId = `knowledge_${tenantSuffix}`;
-  const tenantExamId = `exam_${tenantSuffix}`;
-  const tenantExamQuestionId = `question_${tenantSuffix}`;
   const tenantWebsiteId = `website_${tenantSuffix}`;
   const tenantWecomId = `wecom_${tenantSuffix}`;
-  const tenantCommissionProductId = `commission_product_${tenantSuffix}`;
-  const tenantSalesRecordId = `sales_record_${tenantSuffix}`;
-  const tenantCalculationId = `calculation_${tenantSuffix}`;
   const tenantImportJobId = `import_job_${tenantSuffix}`;
   const tenantWhatsAppBindingId = `whatsapp_binding_${tenantSuffix}`;
   const tenantWhatsAppMessageId = `whatsapp_message_${tenantSuffix}`;
@@ -806,20 +787,6 @@ try {
     teamId: tenantTeamId,
     status: "published"
   }));
-  store.examQuestions.unshift(cloneSeed(store.examQuestions, {
-    id: tenantExamQuestionId,
-    stem: isolationMarker,
-    ownerId: tempUserId,
-    teamId: tenantTeamId
-  }));
-  store.exams.unshift(cloneSeed(store.exams, {
-    id: tenantExamId,
-    title: isolationMarker,
-    ownerId: tempUserId,
-    teamId: tenantTeamId,
-    status: "published"
-  }));
-  store.examQuestionLinks.unshift({ examId: tenantExamId, questionId: tenantExamQuestionId, sortOrder: 1 });
   store.websiteOpportunities.unshift(cloneSeed(store.websiteOpportunities, {
     id: tenantWebsiteId,
     company: isolationMarker,
@@ -832,63 +799,7 @@ try {
     ownerId: tempUserId,
     teamId: tenantTeamId
   }));
-  store.commissionProducts.unshift(cloneSeed(store.commissionProducts, {
-    id: tenantCommissionProductId,
-    name: isolationMarker,
-    ownerId: tempUserId,
-    teamId: tenantTeamId
-  }));
   const tenantNow = new Date().toISOString();
-  store.monthlySalesRecords.unshift({
-    id: tenantSalesRecordId,
-    month: tenantNow.slice(0, 7),
-    ownerId: tempUserId,
-    teamId: tenantTeamId,
-    customerId: tenantCustomer.json.customer.id,
-    customerName: isolationMarker,
-    dealId: tenantDealId,
-    productId: tenantCommissionProductId,
-    productName: isolationMarker,
-    quantity: 1,
-    unitPrice: 100,
-    salesAmount: 100,
-    currency: "USD",
-    exchangeRate: 7,
-    exchangeRateDate: tenantNow.slice(0, 10),
-    exchangeRateSource: "manual",
-    settlementCurrency: "CNY",
-    settlementAmount: 700,
-    basisType: "receipt",
-    basisDate: tenantNow.slice(0, 10),
-    dealArchivedAt: tenantNow,
-    sourceType: "manual",
-    status: "draft",
-    edited: false,
-    editNote: "",
-    lastEditedBy: tempUserId,
-    lastEditedAt: tenantNow,
-    createdAt: tenantNow,
-    updatedAt: tenantNow
-  });
-  store.commissionCalculations.unshift({
-    id: tenantCalculationId,
-    month: tenantNow.slice(0, 7),
-    ownerId: tempUserId,
-    teamId: tenantTeamId,
-    salesAmount: 100,
-    autoCommission: 5,
-    manualAdjustment: 0,
-    finalCommission: 5,
-    status: "calculated",
-    version: 1,
-    isCurrent: true,
-    calculatedAt: tenantNow,
-    reviewedBy: "",
-    reviewedAt: "",
-    lockedBy: "",
-    lockedAt: "",
-    unlockReason: ""
-  });
   store.importExportJobs.unshift(cloneSeed(store.importExportJobs, {
     id: tenantImportJobId,
     name: isolationMarker,
@@ -923,10 +834,7 @@ try {
     ["/api/competitors", "competitors"],
     ["/api/case-studies", "case studies"],
     ["/api/knowledge/assets", "knowledge assets"],
-    ["/api/exams", "exams"],
-    ["/api/commission/products", "commission products"],
-    ["/api/commission/sales-records", "commission sales records"],
-    ["/api/commission/calculations", "commission calculations"],
+    // 批次3：提成对账（/api/commission/*）已处置删除，跨租户隔离断言一并移除
     ["/api/dashboard/summary", "dashboard"],
     ["/api/reports/executive", "executive report"]
   ];
@@ -949,8 +857,6 @@ try {
     [`/api/competitors/${tenantCompetitorId}/threat`, { method: "PATCH", body: JSON.stringify({ threatLevel: "low" }) }, "competitor"],
     [`/api/case-studies/${tenantCaseId}/publish`, { method: "PATCH", body: "{}" }, "case study"],
     [`/api/knowledge/assets/${tenantKnowledgeId}/publish`, { method: "PATCH", body: "{}" }, "knowledge asset"],
-    [`/api/exams/${tenantExamId}/publish`, { method: "PATCH", body: "{}" }, "exam"],
-    [`/api/commission/products/${tenantCommissionProductId}`, { method: "PATCH", body: JSON.stringify({ name: "cross-team" }) }, "commission product"],
     [`/api/wecom/messages/${tenantWecomId}/archive`, { method: "POST", body: "{}" }, "WeCom message"],
     [`/api/prospect-list/${tenantWebsiteId}/details`, {
       method: "PATCH",

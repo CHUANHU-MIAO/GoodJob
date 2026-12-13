@@ -73,9 +73,7 @@ import {
   assertAgentOperationInput,
   type AgentOperationContract
 } from "./agent-api-contracts.js";
-import "./sales-distillation.js"; // 保持模块加载顺序与拆分前一致
-import "./sales-training.js"; // 保持模块加载顺序与拆分前一致
-import { SalesTrainingRunner } from "./sales-training.js";
+// 批次3：sales-distillation / sales-training（含 SalesTrainingRunner）已随处置删除，副作用 import 一并移除
 import {
   OutreachSequenceRunner,
   controlOutreachSequence,
@@ -132,8 +130,7 @@ import "./file-bundle.js"; // 保持模块加载顺序与拆分前一致
 import "./cli-ai.js"; // 保持模块加载顺序与拆分前一致
 import type { BackgroundResearchRecord } from "./outreach-journey.js";
 import { type OutboundEmailLog, type OutreachSequence, type OutreachSequenceStepSnapshot, type OutreachStageKey, type ProspectOutreachBatch, type ProspectOutreachBatchItem, type ProspectOutreachBatchPolicy, type ProspectOutreachPlan } from "./types.js";
-import "./customer-maintenance.js"; // 保持模块加载顺序与拆分前一致
-import { controlCustomerMaintenanceWatch, createCustomerMaintenanceWatch, CustomerMaintenanceRunner, listCustomerMaintenanceWatches, previewCustomerMaintenance } from "./customer-maintenance.js";
+// 批次3：customer-maintenance（含 CustomerMaintenanceRunner）已随处置删除，副作用 import 一并移除
 import "./credential-security.js"; // 保持模块加载顺序与拆分前一致
 import { decryptProviderConfiguration, validateProviderCredentialSecurity } from "./credential-security.js";
 import "./market-analysis-runs.js"; // 保持模块加载顺序与拆分前一致
@@ -237,7 +234,7 @@ import "./prospect-verification.js"; // 保持模块加载顺序与拆分前一�
 import { withProspectVerificationReport } from "./prospect-verification.js";
 import { refreshProspectScorecard } from "./prospect-scorecard.js";
 import "./types.js"; // 保持模块加载顺序与拆分前一致
-import { type AiModelConfig, type Customer, type Deal, type DealEvent, type Exam, type ExamAttempt, type ExamQuestion, type ExtractedWebsiteContact, type Lead, type LeadSourceEvent, type ProviderConnection, type ProviderEvidenceSnapshot, type Reminder, type SessionUser, type Todo, type WebsiteOpportunity } from "./types.js";
+import { type AiModelConfig, type Customer, type Deal, type DealEvent, type ExtractedWebsiteContact, type Lead, type LeadSourceEvent, type ProviderConnection, type ProviderEvidenceSnapshot, type Reminder, type SessionUser, type Todo, type WebsiteOpportunity } from "./types.js";
 import { type CompanyProfile, type TeamSystemSettings } from "./types.js";
 import { type Order } from "./types.js";
 import "./order-service.js"; // 保持模块加载顺序与拆分前一致
@@ -530,9 +527,7 @@ app.use(["/api/tools/products", "/api/tools/product-categories"], requireAuth, a
 app.use("/api/reminders", requireAuth, asyncRoute(async (req, res, next) => {
   await enforceIamTenantPermission(req, res, next, req.method === "GET" ? "reminder.read" : "reminder.manage");
 }));
-app.use("/api/commission", requireAuth, asyncRoute(async (req, res, next) => {
-  await enforceIamTenantPermission(req, res, next, req.method === "GET" ? "commission.read" : "commission.manage");
-}));
+// 批次3：提成对账（/api/commission）IAM 权限闸已随处置删除
 app.use("/api/internal-messages", requireAuth, asyncRoute(async (req, res, next) => {
   const isReadAction = req.method === "GET" || req.path === "/read-all" || req.path.endsWith("/read");
   const permission = isReadAction ? "message.read" : "message.send";
@@ -579,15 +574,11 @@ app.use([
   await enforceIamTenantPermission(req, res, next, readOnly ? "communication.read" : "communication.send");
 }));
 app.use("/api/agent", requireAuth, asyncRoute(async (req, res, next) => {
-  if (req.path.includes("sales-training") || req.path.includes("sales-distillation")) {
-    const personalPlaybookAction = req.path.endsWith("/activate") || req.path.includes("/activations/");
-    await enforceIamTenantPermission(req, res, next, req.method === "GET" || personalPlaybookAction ? "training.read" : "training.manage");
-    return;
-  }
+  // 批次3：sales-training / sales-distillation 专属权限闸已随处置删除
   const manage = req.method !== "GET" && (req.path.includes("knowledge") || req.path.includes("triggers") || req.path.includes("governance"));
   await enforceIamTenantPermission(req, res, next, manage ? "agent.manage" : "agent.use");
 }));
-app.use(["/api/knowledge", "/api/exams", "/api/exam-questions", "/api/exam-attempts"], requireAuth, asyncRoute(async (req, res, next) => {
+app.use(["/api/knowledge"], requireAuth, asyncRoute(async (req, res, next) => {
   const knowledgeAssetSelfService = req.originalUrl.startsWith("/api/knowledge/assets")
     && !req.path.endsWith("/publish")
     && !req.path.endsWith("/archive")
@@ -595,9 +586,7 @@ app.use(["/api/knowledge", "/api/exams", "/api/exam-questions", "/api/exam-attem
   const readLikeAction = req.method === "GET"
     || knowledgeAssetSelfService
     || req.path.endsWith("/submit")
-    || req.path.endsWith("/detail")
-    || req.path.endsWith("/start")
-    || req.originalUrl.startsWith("/api/exam-attempts/");
+    || req.path.endsWith("/detail");
   await enforceIamTenantPermission(req, res, next, readLikeAction ? "training.read" : "training.manage");
 }));
 /**
@@ -904,19 +893,7 @@ export function knowledgeQualityFlags(asset: {
   return flags;
 }
 
-export function canAccessExam(user: SessionUser, exam: Exam) {
-  if (exam.teamId && exam.teamId !== "all" && exam.teamId !== user.teamId) return false;
-  if (canManageTraining(user)) return true;
-  if (exam.status !== "published") return false;
-  const assignments = getStore().examAssignments.filter((item) => item.examId === exam.id);
-  if (assignments.length) return assignments.some((item) => item.userId === user.id && item.teamId === user.teamId);
-  if (user.iamPermissions) return hasIamPermission(user, "training.read");
-  return exam.targetRole === "all" || exam.targetRole === user.role;
-}
-
-export function canUseExamQuestion(user: SessionUser, question: ExamQuestion) {
-  return !question.teamId || question.teamId === "all" || question.teamId === user.teamId;
-}
+// 批次3：在线考试专属 helper（canAccessExam / canUseExamQuestion）已随处置删除
 
 type BusinessCardRecognizer = (
   dataUrl: string,
@@ -1330,86 +1307,7 @@ export function sendOutboundEmailFailure(
   res.status(400).json({ message: outboundEmailError(error, user) });
 }
 
-export function examQuestionsFor(examId: string, user?: SessionUser) {
-  const store = getStore();
-  const linkedIds = store.examQuestionLinks
-    .filter((link) => link.examId === examId)
-    .sort((left, right) => left.sortOrder - right.sortOrder)
-    .map((link) => link.questionId);
-  const linked = linkedIds
-    .map((questionId) => store.examQuestions.find((question) => question.id === questionId))
-    .filter(Boolean) as ExamQuestion[];
-  const questions = linked.length ? linked : store.examQuestions.filter((question) => question.examId === examId);
-  return user ? questions.filter((question) => canUseExamQuestion(user, question)) : questions;
-}
-
-export function bankQuestions(user?: SessionUser) {
-  const store = getStore();
-  return store.examQuestions
-    .filter((question) => question.examId === "bank" || !question.examId || !store.exams.some((exam) => exam.id === question.examId))
-    .filter((question) => !user || canUseExamQuestion(user, question))
-    .sort((left, right) => String(right.updatedAt || "").localeCompare(String(left.updatedAt || "")));
-}
-
-export function isSubmittedExamAttempt(attempt: ExamAttempt) {
-  return (attempt.status || "submitted") !== "in_progress";
-}
-
-export function examReport(user?: SessionUser) {
-  const store = getStore();
-  const visibleExams = user ? store.exams.filter((exam) => canAccessExam(user, exam)) : store.exams;
-  const visibleExamIds = new Set(visibleExams.map((exam) => exam.id));
-  const attempts = store.examAttempts.filter((attempt) => {
-    if (!isSubmittedExamAttempt(attempt)) return false;
-    if (!visibleExamIds.has(attempt.examId)) return false;
-    if (!user) return true;
-    if (!canManageTraining(user)) return attempt.userId === user.id;
-    const owner = store.users.find((item) => item.id === attempt.userId);
-    return Boolean(owner && canSeeOwner(user, owner.id, owner.teamId));
-  });
-  const totalAttempts = attempts.length;
-  const passedAttempts = attempts.filter((attempt) => attempt.passed).length;
-  const averageScore = totalAttempts ? Math.round(attempts.reduce((sum, attempt) => sum + attempt.score, 0) / totalAttempts) : 0;
-  const retakeAttempts = attempts.filter((attempt) => !attempt.passed).length;
-  const questionCount = canManageTraining(user) || !user ? bankQuestions(user).length : visibleExams.reduce((sum, exam) => sum + examQuestionsFor(exam.id, user).length, 0);
-  const difficultyRows = ["easy", "medium", "hard"].map((difficulty) => {
-    const questions = canManageTraining(user) || !user ? bankQuestions(user) : visibleExams.flatMap((exam) => examQuestionsFor(exam.id, user));
-    const count = questions.filter((question) => question.difficulty === difficulty).length;
-    return {
-      difficulty,
-      label: difficulty === "easy" ? "基础题" : difficulty === "hard" ? "高阶题" : "应用题",
-      count,
-      ratio: questionCount ? Math.round((count / questionCount) * 100) : 0
-    };
-  });
-  const categoryRows = visibleExams.map((exam) => {
-    const examAttempts = attempts.filter((attempt) => attempt.examId === exam.id);
-    const participants = new Set(examAttempts.map((attempt) => attempt.userId)).size;
-    const passRate = examAttempts.length ? Math.round((examAttempts.filter((attempt) => attempt.passed).length / examAttempts.length) * 100) : canManageTraining(user) || !user ? exam.passRate : 0;
-    const avgScore = examAttempts.length ? Math.round(examAttempts.reduce((sum, attempt) => sum + attempt.score, 0) / examAttempts.length) : 0;
-    return { examId: exam.id, title: exam.title, category: exam.category, participants, passRate, avgScore };
-  });
-  const latestAttempts = attempts.slice(0, 6).map((attempt) => {
-    const exam = store.exams.find((item) => item.id === attempt.examId);
-    const user = store.users.find((item) => item.id === attempt.userId);
-    return {
-      ...attempt,
-      examTitle: exam?.title || "未知考试",
-      category: exam?.category || "未分类",
-      userName: user?.name || "未知用户"
-    };
-  });
-  return {
-    totalAttempts,
-    passedAttempts,
-    retakeAttempts,
-    averageScore,
-    questionCount,
-    categoryRows,
-    difficultyRows,
-    latestAttempts
-  };
-}
+// 批次3：在线考试专属 helper（examQuestionsFor / bankQuestions / isSubmittedExamAttempt / examReport）已随处置删除
 
 // ── 邮件中心：多账号收件同步 / 客户邮件速查 / 交互旅程 ───────────────────────
 export let activeMailCenterSync: ReturnType<typeof getMailCenterSyncService> = null;
@@ -4805,31 +4703,7 @@ export const agentExecutionRuntime: AgentExecutionRuntime = {
     void activeOutreachSequenceRunner?.synchronize();
     return { sequenceId: sequence.id, status: sequence.status, currentStep: sequence.currentStep, maxSends: sequence.maxSends, nextExecutionAt: sequence.nextExecutionAt, stopReason: sequence.stopReason };
   },
-  async previewCustomerMaintenance(actor, input) {
-    return previewCustomerMaintenance(getStore(), actor, input);
-  },
-  async createCustomerMaintenanceWatch(actor, input, executionId, missionRunId) {
-    const watch = await createCustomerMaintenanceWatch(getStore(), actor, input, missionRunId, executionId);
-    void activeCustomerMaintenanceRunner?.synchronize();
-    return {
-      watchId: watch.id,
-      status: watch.status,
-      name: watch.name,
-      nextRunAt: watch.nextRunAt,
-      intervalHours: watch.rules.intervalHours,
-      maxTodosPerRun: watch.rules.maxTodosPerRun
-    };
-  },
-  async getCustomerMaintenanceProgress(actor, input) {
-    const watchId = agentInputText(input, "watchId");
-    const watches = listCustomerMaintenanceWatches(getStore(), actor, 20).filter((item) => !watchId || item.id === watchId);
-    return { count: watches.length, watches };
-  },
-  async controlCustomerMaintenanceWatch(actor, input, action) {
-    const watch = await controlCustomerMaintenanceWatch(getStore(), actor, agentInputText(input, "watchId"), action);
-    void activeCustomerMaintenanceRunner?.synchronize();
-    return { watchId: watch.id, status: watch.status, nextRunAt: watch.nextRunAt, totalCreatedCount: watch.totalCreatedCount, lastError: watch.lastError };
-  },
+  // 批次3：客户守护（previewCustomerMaintenance 等 4 个运行时通道）已随处置删除
   async runBackgroundResearch(actor, input) {
     const { session } = agentSessionUser(actor);
     const entityTypeInput = agentInputText(input, "entityType");
@@ -4890,9 +4764,7 @@ export const agentExecutionRuntime: AgentExecutionRuntime = {
 
 export let activeAgentBackgroundRunner: AgentBackgroundRunner | null = null;
 export let activeOutreachSequenceRunner: OutreachSequenceRunner | null = null;
-export let activeCustomerMaintenanceRunner: CustomerMaintenanceRunner | null = null;
 export let activeAgentTriggerRunner: AgentTriggerRunner | null = null;
-export let activeSalesTrainingRunner: SalesTrainingRunner | null = null;
 export let activeInboundMailWatcher: InboundMailWatcher | null = null;
 
 /**
@@ -6709,7 +6581,7 @@ function localMinuteText(date: Date) {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
-type AiUseCase = "leadFinder" | "websiteParse" | "scoring" | "emailDraft" | "exam";
+type AiUseCase = "leadFinder" | "websiteParse" | "scoring" | "emailDraft";
 
 export function getAiConfigs(user: SessionUser) {
   return getStore().aiModelConfigs
@@ -6723,8 +6595,7 @@ export function configSupportsUseCase(config: AiModelConfig, useCase?: AiUseCase
     leadFinder: "useLeadFinder",
     websiteParse: "useWebsiteParse",
     scoring: "useScoring",
-    emailDraft: "useEmailDraft",
-    exam: "useExam"
+    emailDraft: "useEmailDraft"
   };
   return Boolean(config[map[useCase]]);
 }
@@ -6948,27 +6819,7 @@ export async function startServer() {
     process.exit(1);
     return;
   }
-  const customerMaintenanceRunner = new CustomerMaintenanceRunner(
-    store,
-    Number(process.env.CUSTOMER_MAINTENANCE_POLL_MS || 30_000)
-  );
-  try {
-    await customerMaintenanceRunner.start();
-    activeCustomerMaintenanceRunner = customerMaintenanceRunner;
-  } catch (error) {
-    activeOutreachSequenceRunner = null;
-    await outreachSequenceRunner.stop();
-    superSearchRunner.stop();
-    await prospectScheduler?.stop();
-    activeProspectWorkerService = null;
-    await prospectWorkerService?.stop();
-    activeAgentBackgroundRunner = null;
-    await agentBackgroundRunner.stop();
-    await store.close?.();
-    console.error(`GoodJob CRM customer maintenance runner startup failed: ${error instanceof Error ? error.message : String(error)}`);
-    process.exit(1);
-    return;
-  }
+  // 批次3：CustomerMaintenanceRunner 装配已随客户守护处置删除
   /**
    * 发件邮箱轮换：policy.rotateMailboxEvery > 0 时，按「本批次/方案已发出的封数」
    * 分组轮流使用发件邮箱池里的邮箱（每 N 封换下一个）。池子为空/未启用时回落主发件邮箱。
@@ -7164,8 +7015,6 @@ export async function startServer() {
     await agentTriggerRunner.start();
     activeAgentTriggerRunner = agentTriggerRunner;
   } catch (error) {
-    activeCustomerMaintenanceRunner = null;
-    await customerMaintenanceRunner.stop();
     activeOutreachSequenceRunner = null;
     await outreachSequenceRunner.stop();
     superSearchRunner.stop();
@@ -7179,28 +7028,7 @@ export async function startServer() {
     process.exit(1);
     return;
   }
-  const salesTrainingRunner = new SalesTrainingRunner(store, Number(process.env.SALES_TRAINING_POLL_MS || 1_200));
-  try {
-    await salesTrainingRunner.start();
-    activeSalesTrainingRunner = salesTrainingRunner;
-  } catch (error) {
-    activeAgentTriggerRunner = null;
-    await agentTriggerRunner.stop();
-    activeCustomerMaintenanceRunner = null;
-    await customerMaintenanceRunner.stop();
-    activeOutreachSequenceRunner = null;
-    await outreachSequenceRunner.stop();
-    superSearchRunner.stop();
-    await prospectScheduler?.stop();
-    activeProspectWorkerService = null;
-    await prospectWorkerService?.stop();
-    activeAgentBackgroundRunner = null;
-    await agentBackgroundRunner.stop();
-    await store.close?.();
-    console.error(`GoodJob CRM sales training runner startup failed: ${error instanceof Error ? error.message : String(error)}`);
-    process.exit(1);
-    return;
-  }
+  // 批次3：SalesTrainingRunner 装配已随销售训练/蒸馏处置删除
   // ── 开发信回流感知：IMAP 轮询监听回信/退信（按开关启用）────────────
   if (process.env.INBOUND_MAIL_ENABLED === "true") {
     const inboundMailWatcher = new InboundMailWatcher(store, {
@@ -7302,12 +7130,8 @@ export async function startServer() {
       stopOutreachLetterEnrichmentScheduler();
       // 队列停了就行：正在跑的 soffice 进程有 60s 超时兜底，下次启动会把它落成 failed 重排
       deriveQueue.stop();
-      activeSalesTrainingRunner = null;
-      salesTrainingRunner.stop();
       activeAgentTriggerRunner = null;
       await agentTriggerRunner.stop();
-      activeCustomerMaintenanceRunner = null;
-      await customerMaintenanceRunner.stop();
       activeOutreachSequenceRunner = null;
       await outreachSequenceRunner.stop();
       superSearchRunner.stop();

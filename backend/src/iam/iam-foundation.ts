@@ -65,8 +65,6 @@ export const IAM_PERMISSION_CATALOG: IamPermissionDefinition[] = [
   { code: "document.read", module: "单据", name: "查看外贸单据", riskLevel: "sensitive", scopeModes: ["self", "org_unit", "org_subtree", "tenant"] },
   { code: "document.manage", module: "单据", name: "维护外贸单据", riskLevel: "high", scopeModes: ["self", "org_subtree", "tenant"] },
   { code: "document.approve", module: "单据", name: "审核外贸单据", riskLevel: "critical", scopeModes: ["org_subtree", "tenant"] },
-  { code: "commission.read", module: "提成", name: "查看提成对账", riskLevel: "sensitive", scopeModes: ["self", "org_subtree", "tenant"] },
-  { code: "commission.manage", module: "提成", name: "维护提成对账", riskLevel: "critical", scopeModes: ["org_subtree", "tenant"] },
   { code: "prospect.read", module: "获客", name: "查看获客任务与候选", riskLevel: "normal", scopeModes: ["self", "org_unit", "org_subtree", "tenant"] },
   { code: "prospect.execute", module: "获客", name: "执行获客任务", riskLevel: "sensitive", scopeModes: ["self", "org_subtree", "tenant"] },
   { code: "communication.read", module: "通信", name: "查看客户通信", riskLevel: "sensitive", scopeModes: ["self", "org_unit", "org_subtree", "tenant"] },
@@ -123,7 +121,7 @@ const salesPermissions = new Set([
   "deal.stage.advance", "deal.quote.create", "report.read", "daily_report.read",
   "daily_report.create", "daily_report.comment", "message.read", "message.send",
   "reminder.read", "reminder.manage",
-  "document.read", "document.manage", "commission.read", "prospect.read", "prospect.execute",
+  "document.read", "document.manage", "prospect.read", "prospect.execute",
   "communication.read", "communication.send", "agent.use", "integration.read", "integration.connect",
   "integration.execute", "training.read",
   "product.read", "shipment.read", "shipment.manage", "approval.read",
@@ -134,7 +132,7 @@ const managerExtraPermissions = new Set([
   "lead.assign", "lead.export", "customer.assign", "peer.pool.share", "report.export", "supplier.delete", "packaging.delete",
   "deal.stage.override",
   "order.status.override",
-  "commission.manage", "document.approve", "agent.manage", "integration.manage", "integration.approval.act", "training.manage",
+  "document.approve", "agent.manage", "integration.manage", "integration.approval.act", "training.manage",
   "product.manage", "approval.task.act", "approval.workflow.manage"
 ]);
 

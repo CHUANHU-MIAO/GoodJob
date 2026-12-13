@@ -14,12 +14,11 @@ import {
   type AgentKnowledgeOverview, type AgentKnowledgeStatus, type AgentMemory, type AgentMemoryStatus,
   type AgentMissionCheckpoint, type AgentPlanningProgress, type AgentRisk, type AgentRun, type AgentSkill,
   type AgentStep, type AgentStepStatus, type AgentTriggerEvent, type AgentTriggerEventType, type AgentTriggerRule,
-  type AgentTuningInspection, type AgentUiAction, type CustomerMaintenanceWatch, type OutreachSequence,
-  type SalesDistillation, type SalesDistillationMetrics, type SalesPlaybookActivation
+  type AgentTuningInspection, type AgentUiAction, type CustomerMaintenanceWatch, type OutreachSequence
 } from "./models";
 import { refreshAll } from "./dashboard";
 import { cookieValue, escapeHtml, qs, qsa } from "./shared";
-import { loadSalesDistillationWorkspace, salesTrainingMaturityLabel } from "./sales-training";
+// 批次3：销售蒸馏工作区（loadSalesDistillationWorkspace/salesTrainingMaturityLabel）已随处置删除
 import { api, toast } from "./ui";
 import { hasIamCapability } from "./auth";
 import { printDocumentPreview, renderTradeDocuments } from "./trade-documents";
@@ -247,10 +246,7 @@ function renderCustomerMaintenanceWatches(run = state.agentRun) {
       ${controls ? `<footer>${controls}</footer>` : ""}
     </article>`;
   }).join("") : `<div class="agent-sequence-empty">暂无客户守护策略</div>`;
-  qsa<HTMLButtonElement>("[data-maintenance-control]", box).forEach((button) => button.addEventListener("click", () => void controlCustomerMaintenanceFromUi(
-    button.dataset.maintenanceId || "",
-    button.dataset.maintenanceControl as "pause" | "resume" | "cancel"
-  )));
+  // 批次3：客户守护后端已处置删除，守护卡片仅保留空态渲染，不再绑定控制按钮
 }
 
 function agentMaintenanceApprovalPreview(step: AgentStep) {
@@ -1449,13 +1445,10 @@ export function renderAgent(run = state.agentRun) {
   }
   const playbookStatus = qs<HTMLButtonElement>("#agentPlaybookStatus");
   if (playbookStatus) {
-    const activation = state.salesPlaybookActivations.find((item) => item.status === "active");
-    const distillation = activation ? state.salesDistillations.find((item) => item.id === activation.distillationId) : undefined;
-    playbookStatus.classList.toggle("active", Boolean(activation && distillation));
-    playbookStatus.innerHTML = activation && distillation
-      ? `<span>当前销售能力</span><b>${escapeHtml(distillation.sourceUserName)}${distillation.version ? ` · V${distillation.version}` : ""}</b><small>${distillation.maturity ? salesTrainingMaturityLabel(distillation.maturity) : "历史能力"} · 应用 ${activation.applicationCount} 次 · 待办 ${activation.taskCount} 个</small>`
-      : `<span>当前销售能力</span><b>尚未应用</b><small></small>`;
-    playbookStatus.onclick = () => activateNavView("sales-distillation", () => void loadSalesDistillationWorkspace());
+    // 批次3：蒸馏打法（sales-distillation）已处置删除，状态按钮渲染为空态
+    playbookStatus.classList.remove("active");
+    playbookStatus.innerHTML = `<span>当前销售能力</span><b>尚未应用</b><small></small>`;
+    playbookStatus.onclick = null;
   }
   const expired = Boolean(run && new Date(run.expiresAt).getTime() <= Date.now());
   const runStatus = qs<HTMLElement>("#agentRunStatus");
@@ -1585,33 +1578,15 @@ export function renderAgent(run = state.agentRun) {
   syncAgentRunPolling(run);
 }
 
-export function salesDistillationMetricLabel(key: keyof SalesDistillationMetrics) {
-  return ({
-    customerCount: "客户",
-    leadCount: "有效线索",
-    activeDealCount: "活跃商机",
-    wonDealCount: "成交商机",
-    wonAmount: "成交金额",
-    followupCount: "跟进记录",
-    completedTodoCount: "完成待办",
-    reportCount: "日报"
-  } as Record<keyof SalesDistillationMetrics, string>)[key];
-}
-
 export async function loadAgentRuns() {
   try {
     const conversationId = ensureAgentConversationId();
-    const [result, sequenceResult, maintenanceResult, playbookResult] = await Promise.all([
+    const [result, sequenceResult] = await Promise.all([
       api<{ runs: AgentRun[] }>(`/api/agent/runs?limit=50&conversationId=${encodeURIComponent(conversationId)}`),
-      api<{ sequences: OutreachSequence[] }>("/api/agent/outreach-sequences?limit=20"),
-      api<{ watches: CustomerMaintenanceWatch[] }>("/api/agent/customer-maintenance?limit=20"),
-      api<{ distillations: SalesDistillation[]; activations: SalesPlaybookActivation[] }>("/api/agent/sales-distillation")
+      api<{ sequences: OutreachSequence[] }>("/api/agent/outreach-sequences?limit=20")
     ]);
     state.agentRuns = result.runs;
     state.outreachSequences = sequenceResult.sequences;
-    state.customerMaintenanceWatches = maintenanceResult.watches;
-    state.salesDistillations = playbookResult.distillations || [];
-    state.salesPlaybookActivations = playbookResult.activations || [];
     state.agentRun = result.runs[0] || null;
     state.agentMissionCheckpoints = [];
     state.agentCheckpointRunId = "";
@@ -1640,17 +1615,12 @@ async function loadAgentRun(runId: string) {
 async function refreshAgentRun(runId: string, quiet: boolean) {
   if (!runId || (!quiet && state.agentLoading)) return;
   try {
-    const [result, sequenceResult, maintenanceResult, playbookResult] = await Promise.all([
+    const [result, sequenceResult] = await Promise.all([
       api<{ run: AgentRun }>(`/api/agent/runs/${encodeURIComponent(runId)}`),
-      api<{ sequences: OutreachSequence[] }>("/api/agent/outreach-sequences?limit=20"),
-      api<{ watches: CustomerMaintenanceWatch[] }>("/api/agent/customer-maintenance?limit=20"),
-      api<{ distillations: SalesDistillation[]; activations: SalesPlaybookActivation[] }>("/api/agent/sales-distillation")
+      api<{ sequences: OutreachSequence[] }>("/api/agent/outreach-sequences?limit=20")
     ]);
     state.agentRun = result.run;
     state.outreachSequences = sequenceResult.sequences;
-    state.customerMaintenanceWatches = maintenanceResult.watches;
-    state.salesDistillations = playbookResult.distillations || [];
-    state.salesPlaybookActivations = playbookResult.activations || [];
     state.agentRuns = [result.run, ...state.agentRuns.filter((item) => item.id !== result.run.id)];
     renderAgent(result.run);
     void loadAgentCheckpoints(result.run.id);
@@ -1668,18 +1638,6 @@ async function controlOutreachSequenceFromUi(id: string, action: "pause" | "resu
     toast(action === "pause" ? "自动触达已暂停" : action === "resume" ? "自动触达已继续" : "自动触达已取消");
   } catch (error) {
     toast(error instanceof Error ? error.message : "自动触达控制失败", "error");
-  }
-}
-
-async function controlCustomerMaintenanceFromUi(id: string, action: "pause" | "resume" | "cancel") {
-  if (!id) return;
-  try {
-    const result = await api<{ watch: CustomerMaintenanceWatch }>(`/api/agent/customer-maintenance/${encodeURIComponent(id)}/${action}`, { method: "POST" });
-    state.customerMaintenanceWatches = [result.watch, ...state.customerMaintenanceWatches.filter((item) => item.id !== result.watch.id)];
-    renderCustomerMaintenanceWatches(state.agentRun);
-    toast(action === "pause" ? "客户守护已暂停" : action === "resume" ? "客户守护已继续" : "客户守护已取消");
-  } catch (error) {
-    toast(error instanceof Error ? error.message : "客户守护控制失败", "error");
   }
 }
 

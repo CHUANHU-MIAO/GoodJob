@@ -15,7 +15,6 @@ const customRoleActor: SessionUser = {
   iamRoleNames: ["区域负责人"],
   iamPermissions: {
     "member.manage": ["org_subtree"],
-    "commission.manage": ["org_subtree"],
     "training.manage": ["org_subtree"],
     "integration.manage": ["tenant"],
     "document.manage": ["org_subtree"]
@@ -24,7 +23,7 @@ const customRoleActor: SessionUser = {
 };
 
 assert.equal(canManageAccounts(customRoleActor), true);
-assert.equal(hasIamPermission(customRoleActor, "commission.manage"), true);
+assert.equal(hasIamPermission(customRoleActor, "document.manage"), true); // 批次3：commission.manage 权限码已随提成对账处置删除，改断言同组权限
 assert.equal(hasIamPermission(customRoleActor, "training.manage"), true);
 assert.equal(hasIamPermission(customRoleActor, "integration.manage"), true);
 assert.equal(hasIamScope(customRoleActor, "document.manage", ["org_subtree", "tenant"]), true);
@@ -37,7 +36,7 @@ assert.equal(scopeCovers("org_unit", "org_subtree"), false);
 assert.equal(scopeCovers("self", "tenant"), false);
 
 const denied = { ...customRoleActor, iamPermissions: {}, iamDataScope: undefined };
-assert.equal(hasIamPermission(denied, "commission.manage"), false);
+assert.equal(hasIamPermission(denied, "document.manage"), false); // 批次3：同上
 assert.equal(canSeeOwner(denied, denied.id, denied.teamId), false);
 
 const platform = { ...customRoleActor, iamSource: "platform" as const, iamDataScope: undefined };

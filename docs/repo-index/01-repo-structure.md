@@ -41,7 +41,7 @@ npm workspaces（根 `package.json`，name: `goodjob-crm`，version 0.1.0，lice
 
 | 目录 | 内容 |
 |---|---|
-| `backend/src/routes/` | 28 个路由文件（批次2 移除 lead-ads.ts、social.ts）：agent、ai-engine、auth、commission、communication、customers、deals、duplicates、exchange、files、iam、kb、knowledge-exams、lead-finder、leads、mail、notify、orders、organizations、outreach、packaging-plans、prospect-list、prospecting、reports、system、tools、trade-documents、workspace |
+| `backend/src/routes/` | 27 个路由文件（批次2 移除 lead-ads.ts、social.ts；批次3 移除 commission.ts、knowledge-exams.ts，新增 knowledge-governance.ts——由 knowledge-exams.ts 中 11 个 `/api/knowledge/*` 端点逐字迁入）：agent、ai-engine、auth、communication、customers、deals、duplicates、exchange、files、iam、kb、knowledge-governance、lead-finder、leads、mail、notify、orders、organizations、outreach、packaging-plans、prospect-list、prospecting、reports、system、tools、trade-documents、workspace |
 | `backend/src/iam/` | IAM 权限体系：iam-foundation、iam-capabilities、iam-authorization-engine、custom-role、approval-graph/approval-service、platform-mfa（单企业 MFA 保留；批次2 移除 platform-operations-service.ts 与 iam-business-tenant-migration.ts） |
 | `backend/src/integrations/` | 集成平台：integration-service/repository/webhook/oauth/queue/credential-vault/mysql-schema（21 张 `integration_*` 表）、local-runner-*、connector-catalog |
 | `backend/src/kb-training/` | 知识库训练：kb-knowledge-base-service、kb-source-extract、kb-training-service/prompt/repository、pdf-ocr |
@@ -54,11 +54,11 @@ npm workspaces（根 `package.json`，name: `goodjob-crm`，version 0.1.0，lice
 - **搜客 / Prospect**：prospect-*（约 50 个文件：campaigns、runs、scheduler、worker、super-search、deep-mining、execution-kernel、qualification、outreach-batch/plan、coverage-memory、identity-bootstrap、lead-conversion、provider-dispatcher、queue-coordinator 等）
 - **数据提供方 Provider**：un-comtrade-provider、us-census-trade-provider、sec-edgar-provider、eurostat-comext-provider、world-bank-procurement-provider、uk-contracts-finder-provider、eu-ted-provider、google-places-provider、public-company/procurement-providers、wikidata-website-provider、provider-{catalog,contract,runtime,http-client,response-cache,request-logging,network-security}
 - **邮件 / 沟通**：mail-center、inbound-mail-watcher、email-tracking、outbound-security、sender-mailbox、sent-folder-archive、development-email-{skill,reply-stats}、outreach-{sequences,email-sequencer,journey,send-summary}、email-touchpoints、wecom-{command-gateway,command-http,push}（保留：wecom-push 为消息推送中心、wecom-command-gateway 被批次4通信模块引用；批次2 移除 social-meta、lead-ads-ingress 系列）、whatsapp-service、whatsapp-followup-sync
-- **客户 / 线索**：customers 相关（customer-intake-parse、customer-intelligence、customer-maintenance、customer-public-pool）、lead-{assignment,finder-launch,ads-ingress,providers,source-selection 前端}、leads 系列、organization-{relations,strong-identity,identity-conflict-review}
+- **客户 / 线索**：customers 相关（customer-intake-parse、customer-intelligence、customer-public-pool；批次3 移除 customer-maintenance）、lead-{assignment,finder-launch,ads-ingress,providers,source-selection 前端}、leads 系列、organization-{relations,strong-identity,identity-conflict-review}
 - **交易 / 单证**：trade-document-{ocr,import,recognition-template}、order-service、shipment-ocr、customs-export、exchange-rates、quote-history、packaging-plan-repository、tracking-provider
 - **文件 / 文档**：file-{storage,derive,share,bundle}、excel-preview、office-document-text、business-card-ocr、advanced-document-templates
 - **市场情报**：market-{analysis-runs,opportunity-facts,opportunity-list,trade-observations}、trade-observation-list、website-{probe,contact-ai}、prospect-ai-website-discovery
-- **知识 / 培训**：knowledge-governance、sales-training、sales-distillation、sales-playbook-grade、exam-system、resource-hub、kb-training（子目录）
+- **知识 / 培训**：knowledge-governance、resource-hub、kb-training（子目录）；批次3 移除 sales-training、sales-distillation、sales-playbook-grade、exam-system
 - **数据 / 基建**：mysql-store、store、mysql-data-import、mysql-binlog-guard、database-{backup,profile,maintenance-mysql}、db-clock、data、types、migrate-mysql、database-profile-test
 - **系统 / 安全**：auth、authorization、access-control-overview、credential-security、security、auto-updater、deploy-config、runtime-env、swagger、json-settings、app-settings、provision-beta-admins
 
@@ -85,8 +85,8 @@ npm workspaces（根 `package.json`，name: `goodjob-crm`，version 0.1.0，lice
   - **客户/线索**：customers、customer-detail(1,548)、customer-intake、leads、lead-sources、lead-finder(3,159)、suppliers、contacts 相关（批次2 移除 lead-ads）
   - **搜客**：prospecting(3,812)、prospect-radar（src 根）、lead-ai-search（src 根）、auto-flow(4,932)
   - **沟通**：mail-center(4,105)、whatsapp(487)、notify-wecom、development-email、outreach(2,183)、maintenance-center（批次2 移除 wecom、social 视图模块）
-  - **交易**：deals(1,941)、orders(2,335)、trade-documents(4,374)、container-load、shipments、packaging-plans、exchange、products、commission
-  - **知识/培训**：kb-training(2,219)、knowledge、exams、sales-training、sales-skill-center
+  - **交易**：deals(1,941)、orders(2,335)、trade-documents(4,374)、container-load、shipments、packaging-plans、exchange、products（批次3 移除 commission）
+  - **知识/培训**：kb-training(2,219)、knowledge（批次3 移除 exams、sales-training、sales-skill-center）
   - **系统**：auth、access-control、profile、platform-approvals、plan-tasks、workspace(1,693)、file-center、database-maintenance、collaboration、tools、ai-engine-settings、agent(1,884)、integration 相关
 - `frontend/src/` 根文件：customer-map.ts、planet.ts、prospect-radar.ts、lead-ai-search.ts、lead-source-selection.ts、mysql-dump-import.ts、prototype-api.ts、self-test.ts、integrations/（integration-center、local-runner-center、integration-api）
 - `frontend/tests/`：5 个 Playwright e2e spec；`playwright.config.ts`、`vite.config.ts`。
@@ -157,7 +157,7 @@ npm workspaces（根 `package.json`，name: `goodjob-crm`，version 0.1.0，lice
   - AI/Agent：agent_jobs、agent_job_idempotency_aliases、ai_model_configs、ocr_jobs
   - 集成 integration_*：21 张（connectors、connections、credentials、auth_transactions、tool_snapshots/grants/calls、policies、approvals 等 + local-runner 相关）
   - 单证/订单：trade_documents、trade_document_import_analyses、import_export_jobs
-  - 知识/考试：knowledge_assets、knowledge_vocabulary、exams 系列（6 张）、skill_resources、case_studies、problems
+  - 知识/考试：knowledge_assets、knowledge_vocabulary、skill_resources、case_studies、problems；exams 系列（6 张）表保留，批次 5 处理（批次3 已移除对应代码）
   - 市场/机会：market_trade_observations、website_opportunities、wecom_messages
   - Provider：provider_catalog、provider_connections、provider_request_logs
 - **备份脚本**：`deploy/docker-compose/backup.sh`、`restore.sh`、`rollback.sh`；应用内备份逻辑 `backend/src/database-backup.ts`；备份保留配置 `MYSQL_LOCAL_BACKUP_*`、`GOODJOB_BACKUP_RETENTION_COUNT`。
@@ -229,3 +229,4 @@ npm workspaces（根 `package.json`，name: `goodjob-crm`，version 0.1.0，lice
 | --- | --- | --- | --- |
 | 2026-12-13 | `fa12919467ceeace719eb3279503c6127c0fd6a2`（批次2） | 批次2 移除 SaaS/租户专属与社交运营入口：routes/lead-ads.ts、routes/social.ts、lead-ads-ingress 系列、iam/platform-operations-service.ts、iam-business-tenant-migration.ts、frontend modules social/wecom/lead-ads；routes 目录 30→28 个文件；platform-approvals.ts 移除平台运维层 | 批次2 执行 Agent |
 | 2026-12-13 | `1b81049ec87b55cce05357d1f8b89e3972c1ded7`（缺陷修复批） | goodjob-runner 新增 src/cli-spawn.ts（Windows .mjs/.js/.cjs spawn 包装）；browser-service.ts Windows 检测列表补充 Edge/LOCALAPPDATA Chrome；goodjob-runner、integration-worker 测试脚本改用 run-with-env.mjs；跨平台兼容修复详见 14 号报告 §8 | 主控 |
+| 2026-12-13 | 本批（批次3，SHA 待主控补登） | 批次3 处置：routes 目录 28→27（移除 commission.ts、knowledge-exams.ts，新增 knowledge-governance.ts 由后者 11 个 `/api/knowledge/*` 端点逐字迁入）；移除后端 sales-distillation.ts、sales-training.ts、customer-maintenance.ts 及 3 个测试、exam-system-test.ts；server-core 移除 CustomerMaintenanceRunner/SalesTrainingRunner 装配与考试 helper；iam-foundation 移除 commission.read/commission.manage 权限码；connector-catalog 移除 odoo 条目；前端移除 modules commission/exams/sales-training/sales-skill-center（新增 database-maintenance-core.ts 承接 exams.ts 被复用工具），modules 53→50 | 批次3 执行 Agent |

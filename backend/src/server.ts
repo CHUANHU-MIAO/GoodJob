@@ -24,10 +24,11 @@ import { registerIamRoutes } from "./routes/iam.js";
 import { registerCustomersRoutes } from "./routes/customers.js";
 import { registerAiEngineRoutes } from "./routes/ai-engine.js";
 import { registerLeadsRoutes } from "./routes/leads.js";
-import { registerCommissionRoutes } from "./routes/commission.js";
 import { registerKbRoutes } from "./routes/kb.js";
 import { registerExchangeRoutes } from "./routes/exchange.js";
-import { registerKnowledgeExamsRoutes } from "./routes/knowledge-exams.js";
+// 批次3：routes/commission.ts（提成对账 18 端点）与 routes/knowledge-exams.ts（考试+知识治理混合路由）已处置删除，
+// 11 个 /api/knowledge/* 知识治理端点逐字迁入 routes/knowledge-governance.ts，挂载路径不变。
+import { registerKnowledgeGovernanceRoutes } from "./routes/knowledge-governance.js";
 import { registerTradeDocumentsRoutes } from "./routes/trade-documents.js";
 import { registerPackagingPlanRoutes } from "./routes/packaging-plans.js";
 import { registerToolsRoutes } from "./routes/tools.js";
@@ -54,10 +55,9 @@ registerAiEngineRoutes(app);
 registerLeadsRoutes(app);
 // 批次2: 停止注册社交运营/广告路由 registerLeadAdsRoutes（routes/lead-ads.ts 已删除）与 registerSocialRoutes（routes/social.ts 已删除），恢复方式见批次2执行记录。
 registerNotifyRoutes(app);
-registerCommissionRoutes(app);
 registerKbRoutes(app);
 registerExchangeRoutes(app);
-registerKnowledgeExamsRoutes(app);
+registerKnowledgeGovernanceRoutes(app);
 registerTradeDocumentsRoutes(app);
 registerPackagingPlanRoutes(app);
 registerToolsRoutes(app);

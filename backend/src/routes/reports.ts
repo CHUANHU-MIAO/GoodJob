@@ -12,11 +12,9 @@ import { getStore } from "../store.js";
 import {
   archiveExpiredTodos,
   asyncRoute,
-  canAccessExam,
   canManageTraining,
   canSeeKnowledgeAsset,
   currentMinuteText,
-  examReport,
   roundMoneyValue
 } from "../server-core.js";
 
@@ -150,7 +148,7 @@ export function registerReportsRoutes(app: Express) {
     const store = getStore();
     const archived = archiveExpiredTodos(store.todos, new Date());
     if (archived.length) void store.persist();
-    const { customers, todos, deals, reminders, knowledgeAssets, exams, wecomMessages, leads } = store;
+    const { customers, todos, deals, reminders, knowledgeAssets, wecomMessages, leads } = store;
     const scopedCustomers = customers.filter((customer) => canSeeOwner(req.user!, customer.ownerId, customer.teamId));
     const scopedLeads = leads.filter((lead) => canSeeOwner(req.user!, lead.ownerId, lead.teamId));
     const activeLeads = scopedLeads.filter((lead) => !lead.deletedAt && lead.status !== "invalid");
@@ -174,8 +172,7 @@ export function registerReportsRoutes(app: Express) {
     const scopedReminders = reminders.filter((reminder) => canSeeOwner(req.user!, reminder.ownerId, reminder.teamId));
     const scopedKnowledge = knowledgeAssets.filter((asset) => canSeeKnowledgeAsset(req.user!, asset));
     const scopedMessages = wecomMessages.filter((message) => canSeeOwner(req.user!, message.ownerId, message.teamId));
-    const scopedExams = exams.filter((exam) => canAccessExam(req.user!, exam));
-    const scopedExamReport = examReport(req.user!);
+    // 批次3：在线考试已处置删除，报表中的考试统计字段一并移除
     const addDateKeyDays = (dateKey: string, days: number) => {
       const [year, month, day] = dateKey.split("-").map(Number);
       const date = new Date(Date.UTC(year, month - 1, day + days));
@@ -196,8 +193,6 @@ export function registerReportsRoutes(app: Express) {
     const forecastAmount = scopedDeals.reduce((sum, deal) => sum + deal.amount, 0);
     const wecomBound = scopedCustomers.filter((customer) => customer.wecomBound).length;
     const pendingKnowledge = scopedKnowledge.filter((asset) => asset.status !== "published");
-    const publishedExams = scopedExams.filter((exam) => exam.status === "published");
-    const averagePassRate = scopedExamReport.totalAttempts ? Math.round((scopedExamReport.passedAttempts / scopedExamReport.totalAttempts) * 100) : 0;
     const pendingMessages = scopedMessages.filter((message) => message.status === "pending");
     const dashboardScope = req.user!.iamDataScope;
     const activeTeamOwnerIds = new Set(store.users
@@ -284,7 +279,7 @@ export function registerReportsRoutes(app: Express) {
       week: buildPeriodSummary("本周", weekStartKey, weekEndKey),
       month: buildPeriodSummary("本月", monthStartKey, monthEndKey)
     };
-    const typeRows = ["customer", "knowledge", "exam", "ocr", "other"].map((type) => {
+    const typeRows = ["customer", "knowledge", "ocr", "other"].map((type) => {
       const items = pendingTodos.filter((todo) => todo.type === type);
       return {
         type,
@@ -341,8 +336,6 @@ export function registerReportsRoutes(app: Express) {
         forecastAmount,
         wecomBoundRate: scopedCustomers.length ? Math.round((wecomBound / scopedCustomers.length) * 100) : 0,
         pendingKnowledge: pendingKnowledge.length,
-        examPassRate: averagePassRate,
-        unfinishedExams: canManageTraining(req.user) ? scopedExams.filter((exam) => exam.status !== "published").length : scopedExams.filter((exam) => exam.status === "published" && !store.examAttempts.some((attempt) => attempt.examId === exam.id && attempt.userId === req.user!.id && attempt.passed)).length,
         customerCompleteness: scopedCustomers.length ? Math.round(scopedCustomers.reduce((sum, customer) => sum + (customer.contact ? 25 : 0) + (customer.country ? 25 : 0) + (customer.stage ? 25 : 0) + (customer.nextReminder ? 25 : 0), 0) / scopedCustomers.length) : 0
       },
       schedule: topTodos.map((todo) => ({

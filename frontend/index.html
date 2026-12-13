@@ -26431,9 +26431,13 @@ body.platform-mode .workspace-tabs { display:none !important; }
             <button class="nav-secondary-button" data-view="ai-agent" title="AI Agent"><span>AI Agent</span></button>
             <button class="nav-secondary-button nav-secondary-count" data-view="approval-center" title="审批中心"><span>审批中心</span><em id="approvalNavCount" hidden>0</em></button>
             <button class="nav-secondary-button" data-view="integration-center" title="集成中心"><span>集成中心</span></button>
+            <!-- 批次3: 处置删除（自动维护中心，客户守护后端已随批次 3 处置删除）
             <button class="nav-secondary-button" data-view="maintenance-center" title="自动维护中心"><span>自动维护</span></button>
+            -->
+            <!-- 批次3: 处置删除（销售技能中心），代码保留待批次 5 数据清理后一并移除；恢复方式见批次 3 执行记录
             <button class="nav-secondary-button" data-view="sales-skill-center" title="销售技能中心"><span>销售技能</span></button>
-            <!-- 批次0: 导航降级（提成对账），恢复方式见批次0执行记录
+            -->
+            <!-- 批次3: 处置删除（提成对账，批次 0 曾降级隐藏；后端路由/前端模块已随批次 3 删除），代码保留待批次 5 数据清理后一并移除
             <button class="nav-secondary-button" data-view="commission" title="提成对账"><span>提成对账</span></button>
             -->
             <button class="nav-secondary-button" data-view="reports" title="报表"><span>报表</span></button>
@@ -26446,7 +26450,9 @@ body.platform-mode .workspace-tabs { display:none !important; }
         <details class="nav-section" aria-label="知识协作">
           <summary class="nav-section-title"><svg viewBox="0 0 24 24"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M4 4.5A2.5 2.5 0 0 1 6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5z"/><path d="M8 7h8"/><path d="M8 11h6"/></svg><span>知识协作</span><i class="nav-chevron"></i></summary>
           <div class="nav-secondary-grid">
+            <!-- 批次3: 处置删除（销售能力训练），代码保留待批次 5 数据清理后一并移除；恢复方式见批次 3 执行记录
             <button class="nav-secondary-button" data-view="sales-distillation" title="销售能力训练"><span>销售训练</span></button>
+            -->
             <button class="nav-secondary-button" data-view="knowledge" title="资料维护"><span>资料维护</span></button>
             <button class="nav-secondary-button" data-view="kb-training" title="知识库训练"><span>知识库训练</span></button>
             <!-- 批次0: 导航降级（在线考试），恢复方式见批次0执行记录
@@ -28380,6 +28386,7 @@ body.platform-mode .workspace-tabs { display:none !important; }
         </div>
         -->
 
+        <!-- 批次3: 处置降级（sales-distillation 视图），代码保留待批次 5 数据清理后一并移除；恢复方式见批次 3 执行记录
         <div class="view" id="sales-distillation">
           <div class="page-head sales-distillation-head">
             <div><h1>销售能力训练</h1></div>
@@ -28516,6 +28523,7 @@ body.platform-mode .workspace-tabs { display:none !important; }
             @media (max-width: 720px) { #sales-distillation .sales-distillation-toolbar { align-items: stretch; flex-direction: column; } #sales-distillation .sales-distillation-select, #sales-distillation .sales-distillation-select select { min-width: 0; width: 100%; } #sales-distillation .sales-distillation-toolbar-note { margin-left: 0; } #sales-distillation .sales-card-head { align-items: flex-start; flex-direction: column; } #sales-distillation .sales-card-meta { justify-items: start; } #sales-distillation .sales-metric-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } #sales-distillation .sales-card-columns { grid-template-columns: 1fr; } #sales-distillation .sales-card-columns > section { border-right: 0; border-bottom: 1px solid #edf1f7; } #sales-distillation .sales-card-columns > section:last-child { border-bottom: 0; } #sales-distillation .sales-card-foot { align-items: flex-start; flex-direction: column; } }
           </style>
         </div>
+        -->
 
         <div class="view" id="ai-config">
           <div class="dense-grid">
@@ -28624,7 +28632,9 @@ body.platform-mode .workspace-tabs { display:none !important; }
                   <label title="为避免网页抓取风险，此能力已永久关闭"><input id="aiUseWebsiteParse" type="checkbox" disabled> 官网网页解析（已关闭）</label>
                   <label><input id="aiUseScoring" type="checkbox"> 线索评分</label>
                   <label><input id="aiUseEmailDraft" type="checkbox"> 开发信草稿</label>
+                  <!-- 批次3: 处置删除（在线考试 AI 用途开关）
                   <label><input id="aiUseExam" type="checkbox"> 资料/考试</label>
+                  -->
                 </div>
                 <div class="head-actions" style="margin-top:12px"><button class="btn" id="gptTestButton">测试连接</button><button class="btn primary" id="gptSaveButton">保存配置</button></div>
               </div>
@@ -28653,6 +28663,7 @@ body.platform-mode .workspace-tabs { display:none !important; }
           </div>
         </div>
 
+        <!-- 批次3: 处置降级（maintenance-center（客户守护）视图），代码保留待批次 5 数据清理后一并移除；恢复方式见批次 3 执行记录
         <div class="view" id="maintenance-center">
           <div class="page-head">
             <div><h1>自动维护中心</h1><span>发现掉队的客户，按顶尖销售的打法给出下一步动作；机器只建站内待办，发信一律走批次冻结确认</span></div>
@@ -28747,6 +28758,7 @@ body.platform-mode .workspace-tabs { display:none !important; }
             .todo-source-badge { padding:1px 7px; border-radius:999px; background:#eaf5f2; color:#0b5f52; font-size:10px; font-weight:800; }
           </style>
         </div>
+        -->
 
         <div class="view" id="outreach-batches">
           <div class="mail-section-nav"></div>
@@ -29291,6 +29303,7 @@ body.platform-mode .workspace-tabs { display:none !important; }
           }
         </style>
 
+        <!-- 批次3: 处置降级（sales-skill-center 视图），代码保留待批次 5 数据清理后一并移除；恢复方式见批次 3 执行记录
         <div class="view" id="sales-skill-center">
           <div class="page-head">
             <div><h1>销售技能中心</h1><span>内置 Skill 与团队蒸馏打法归拢于此；原「Agent Skills」「超级销售」入口保留</span></div>
@@ -29330,6 +29343,7 @@ body.platform-mode .workspace-tabs { display:none !important; }
             #sales-skill-center .ssc-playbook-row p { margin: 0; font-size: 11px; }
           </style>
         </div>
+        -->
 
         <div class="view" id="agent-skills">
           <div class="page-head">
@@ -32544,6 +32558,7 @@ body.platform-mode .workspace-tabs { display:none !important; }
           </section>
         </div>
 
+        <!-- 批次3: 处置降级（提成对账视图，批次 0 曾降级隐藏导航；后端路由与前端模块已随批次 3 删除），代码保留待批次 5 数据清理后一并移除；恢复方式见批次 3 执行记录
         <div class="view" id="commission">
           <div class="page-head">
             <div><h1>提成试算与对账</h1></div>
@@ -32671,6 +32686,7 @@ body.platform-mode .workspace-tabs { display:none !important; }
             </div>
           </div>
         </div>
+        -->
 
         <!-- 批次2: 移除社交运营/企微/广告与平台运营视图入口（data-view="wecom" 企业微信），视图区块注释隐藏、模块文件已物理删除，恢复方式见批次2执行记录 -->
         <!--
@@ -33597,10 +33613,13 @@ body.platform-mode .workspace-tabs { display:none !important; }
           </div>
         </div>
 
+        <!-- 批次3: 处置降级（exam 在线考试视图），代码保留待批次 5 数据清理后一并移除；恢复方式见批次 3 执行记录
         <div class="view" id="exam">
           <div id="examWorkspace"><div class="exam-workspace-loading"><b>考试中心加载中</b></div></div>
         </div>
+        -->
 
+        <!-- 批次3: 处置降级（question-bank 题库视图），代码保留待批次 5 数据清理后一并移除；恢复方式见批次 3 执行记录
         <div class="view" id="question-bank">
           <div class="page-head">
             <div><h1>基础题库维护</h1></div>
@@ -33731,6 +33750,7 @@ body.platform-mode .workspace-tabs { display:none !important; }
           </div>
         </div>
 
+        -->
         <div class="view" id="business-card">
           <div class="page-head">
             <div><h1>名片识别</h1><span class="view-sub">单张校对或按文件夹批量识别，非中文职位与地区自动翻译</span></div>

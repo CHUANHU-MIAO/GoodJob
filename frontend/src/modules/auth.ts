@@ -240,7 +240,6 @@ export const viewPermissionRequirements: Record<string, string> = {
   "prospect-list": "prospect.read",
   "ai-agent": "agent.use",
   "agent-skills": "agent.use",
-  "sales-skill-center": "agent.use",
   "maintenance-center": "customer.read",
   "outreach-batches": "prospect.read",
   "outreach-journey": "prospect.read",
@@ -257,7 +256,6 @@ export const viewPermissionRequirements: Record<string, string> = {
   pipeline: "deal.read",
   documents: "document.read",
   "file-center": "training.read",
-  commission: "commission.read",
   reports: "report.read",
   leaderboard: "report.read",
   "daily-reports": "daily_report.read",
@@ -267,9 +265,6 @@ export const viewPermissionRequirements: Record<string, string> = {
   knowledge: "training.read",
   "mail-center": "communication.read",
   "kb-training": "training.read",
-  exam: "training.read",
-  "question-bank": "training.manage",
-  "sales-distillation": "training.read",
   products: "product.read",
   shipments: "shipment.read",
   orders: "order.read",
@@ -309,11 +304,8 @@ export function canAccessWorkspaceView(view: string, user = state.user) {
 
 function syncTrainingManagementUi(user = state.user) {
   const canManage = canManageTrainingUi(user);
-  qsa<HTMLElement>("#exam .page-head .btn").forEach((button) => {
-    if (button.textContent?.includes("发布考试") || button.textContent?.includes("题库维护") || button.textContent?.includes("分类目考试维护")) {
-      button.classList.toggle("is-hidden", !canManage);
-    }
-  });
+  // 批次3：在线考试已处置删除，考试页面管理按钮同步逻辑一并移除
+  void canManage;
 }
 
 export function roleScopeText(user: User) {

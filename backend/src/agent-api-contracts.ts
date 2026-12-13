@@ -142,7 +142,7 @@ const dealFields: Record<string, JsonSchema> = {
 };
 
 const todoFields: Record<string, JsonSchema> = {
-  title: string({ minLength: 1 }), type: oneOf("customer", "knowledge", "exam", "ocr", "other"),
+  title: string({ minLength: 1 }), type: oneOf("customer", "knowledge", "ocr", "other"),
   priority: oneOf("high", "medium", "normal"), dueAt: string({ default: "" }), related: string({ default: "" }),
   done: boolean(), status: oneOf("pending", "in_progress"), pinState: oneOf("top", "bottom", ""), sortOrder: number(),
   historyAt: string(), snoozeReason: string({ maxLength: 255 }), completionResult: string({ maxLength: 255 })
@@ -601,22 +601,8 @@ define("DELETE /api/prospect-outreach-batches/{id}", emptySchema, "删除草稿�
 define("GET /api/prospect-outreach-batches/{id}/summary", emptySchema, "查看这批开发信的发送总结状态：哪些发件邮箱已经收过 Excel、失败原因与重试次数。");
 define("POST /api/prospect-outreach-batches/{id}/summary", emptySchema, "按实际发件邮箱各生成一份 Excel 总结（客户清单+背调+开发信原文）并寄回该邮箱；默认跳过已成功的邮箱，?force=1 强制重发。会给发件邮箱自己发信，属于对外发送动作。");
 
-define("POST /api/agent/sales-training", objectSchema(["sourceUserId"], { sourceUserId: string({ minLength: 1, maxLength: 100 }), periodDays: integer({ minimum: 7, maximum: 365 }) }), "创建业务员训练任务；只能选择服务端允许的团队成员。");
-define("PATCH /api/agent/sales-training/{id}/samples/{sampleId}", objectSchema([], { label: oneOf("positive", "negative", "neutral"), included: boolean(), managerNote: string({ maxLength: 500 }) }), "人工标注训练样本，作为后续训练证据。");
-define("POST /api/agent/sales-distillation", objectSchema(["sourceUserId"], { sourceUserId: string({ minLength: 1, maxLength: 100 }), periodDays: integer({ minimum: 7, maximum: 365 }) }), "创建业务打法蒸馏任务。");
-defineMany(["POST /api/agent/outreach-sequences/{id}/{action}", "POST /api/agent/customer-maintenance/{id}/{action}", "POST /api/agent/sales-training/{id}/{action}", "POST /api/agent/sales-distillation/{id}/publish", "POST /api/agent/sales-distillation/{id}/activate", "POST /api/agent/sales-distillation/activations/{id}/pause"], emptySchema, "执行 Agent 业务对象的状态动作；路径 action 必须来自接口目录允许值。");
-const maintenanceRulesFields: Record<string, JsonSchema> = {
-  intervalHours: integer({ minimum: 1, maximum: 168 }),
-  inactivityDays: integer({ minimum: 1, maximum: 90 }),
-  healthBelow: integer({ minimum: 0, maximum: 100 }),
-  includeOverdueReminder: boolean(),
-  includeMissingNextAction: boolean(),
-  grades: array(oneOf("A", "B", "C", "D"), { maxItems: 4 }),
-  maxTodosPerRun: integer({ minimum: 1, maximum: 50 })
-};
-define("POST /api/agent/customer-maintenance", objectSchema([], { name: string({ maxLength: 120 }), rules: objectSchema([], maintenanceRulesFields) }), "创建客户自动维护策略；只建立站内巡检与待办，不发送任何外部消息。");
-define("POST /api/agent/customer-maintenance/preview", objectSchema([], { rules: objectSchema([], maintenanceRulesFields) }), "预检客户自动维护的命中情况，不写入任何数据。");
-define("POST /api/agent/customer-maintenance/{id}/run", emptySchema, "立即对指定客户自动维护策略巡检一次；只创建站内待办，不发送外部消息。");
+// 批次3：销售训练/蒸馏/客户守护的 Agent 接口契约已随处置删除
+defineMany(["POST /api/agent/outreach-sequences/{id}/{action}"], emptySchema, "执行 Agent 业务对象的状态动作；路径 action 必须来自接口目录允许值。");
 define("POST /api/agent/memories", objectSchema(["type", "scope", "title", "content"], memoryFields), "创建待审核业务记忆；团队、公司或客户范围仍受当前角色和对象权限限制。");
 define("PATCH /api/agent/memories/{id}", objectSchema([], { title: memoryFields.title, content: memoryFields.content, expiresAt: memoryFields.expiresAt }), "修改当前账号有权管理的业务记忆。");
 defineMany(["DELETE /api/agent/memories/{id}", "POST /api/agent/memories/{id}/activate", "POST /api/agent/memories/{id}/archive"], emptySchema, "管理业务记忆状态；删除需要明确确认。");
@@ -716,41 +702,9 @@ define("POST /api/whatsapp/followup-sync/preview", objectSchema(["runDate"], {
   }), { maxItems: 30 })
 }), "只读预演：逐会话返回同步后会「写入已有客户跟进 / 新建线索 / 因号码歧义跳过」，供插件同步前列出可勾选清单；不写库、不调模型、不发站内信。");
 
-const commissionProductFields: Record<string, JsonSchema> = { name: string({ minLength: 1 }), category: string(), model: string(), currency: string(), defaultPrice: number({ minimum: 0 }), costPrice: number({ minimum: 0 }), status: oneOf("active", "disabled"), remark: string() };
-const commissionRuleFields: Record<string, JsonSchema> = { ruleType: oneOf("rate", "fixed", "tier", "gross_profit", "none"), rate: number({ minimum: 0, maximum: 1 }), fixedAmount: number({ minimum: 0 }), tierJson: string(), grossProfitRate: number({ minimum: 0, maximum: 1 }), effectiveFrom: string(), effectiveTo: string(), enabled: boolean(), remark: string() };
-const salesRecordFields: Record<string, JsonSchema> = { ownerId: string(), month: string({ pattern: "^\\d{4}-\\d{2}$" }), customerId: string(), customerName: string({ minLength: 1 }), productId: string(), productName: string({ minLength: 1 }), quantity: number({ minimum: 0 }), unitPrice: number({ minimum: 0 }), salesAmount: number({ minimum: 0 }), currency: string(), exchangeRate: number({ minimum: 0 }), exchangeRateDate: string(), exchangeRateSource: oneOf("pending", "manual", "finance"), settlementCurrency: { type: "string", enum: ["CNY"] }, basisType: oneOf("deal_amount", "receipt"), basisDate: string(), status: oneOf("draft", "confirmed"), editNote: string() };
-define("POST /api/commission/products", objectSchema(["name"], commissionProductFields), "管理员创建提成产品。");
-define("PATCH /api/commission/products/{id}", objectSchema([], commissionProductFields), "管理员编辑提成产品。");
-define("POST /api/commission/products/{id}/rules", objectSchema(["ruleType"], commissionRuleFields), "管理员创建提成规则；费率必须在 0 到 1 之间。");
-define("PATCH /api/commission/rules/{id}", objectSchema([], commissionRuleFields), "管理员编辑提成规则；已使用规则会生成新版本。");
-define("POST /api/commission/sales-records", objectSchema(["customerName", "productName"], salesRecordFields), "创建销售记录；人员、客户、币种和计提依据必须来自真实业务数据。");
-define("PATCH /api/commission/sales-records/{id}", objectSchema(["editNote"], salesRecordFields), "编辑销售记录必须填写至少 2 字的审计原因。");
-define("POST /api/commission/sales-records/sync-from-deals", objectSchema([], { month: string({ pattern: "^\\d{4}-\\d{2}$" }), ownerId: string() }), "从已归档成交商机同步销售记录。");
-defineMany(["POST /api/commission/sales-records/{id}/confirm", "POST /api/commission/calculations/{id}/review", "POST /api/commission/calculations/{id}/lock"], emptySchema, "执行提成确认、复核或锁定；服务端按角色和当前状态校验。");
-define("POST /api/commission/calculations/recalculate", objectSchema([], { month: string({ pattern: "^\\d{4}-\\d{2}$" }), ownerId: string() }), "基于已确认销售记录重算提成。");
-define("POST /api/commission/calculations/{id}/manual-item", objectSchema(["remark"], { itemType: oneOf("bonus", "deduction", "subsidy", "refund", "special", "other"), manualAmount: number(), recordId: string(), remark: string({ minLength: 2 }) }), "管理员手工调整提成，必须记录原因。");
-define("POST /api/commission/calculations/{id}/unlock", objectSchema(["reason"], { reason: string({ minLength: 4 }) }), "解锁已锁定提成单并生成新版本，必须记录原因。");
-define("POST /api/commission/export", objectSchema([], { month: string({ pattern: "^\\d{4}-\\d{2}$" }), scopeType: oneOf("self", "team", "all"), ownerId: string(), fileType: oneOf("xlsx", "csv") }), "导出当前权限范围内的提成数据。");
+// 批次3：提成对账（/api/commission/*）的 Agent 接口契约（原 11 条 + 3 个字段定义）已随处置删除
 
-const questionFields: Record<string, JsonSchema> = { stem: string({ minLength: 1 }), category: string({ minLength: 1 }), options: array(string({ minLength: 1 }), { minItems: 2, maxItems: 6 }), answerIndex: integer({ minimum: 0 }), answerIndexes: array(integer({ minimum: 0 })), questionType: oneOf("single", "multiple"), tags: array(string()), explanation: string({ minLength: 1 }), difficulty: oneOf("easy", "medium", "hard") };
-define("POST /api/exam-questions", objectSchema(["stem", "options"], questionFields), "主管或管理员创建题库题目。");
-define("PATCH /api/exam-questions/{id}", objectSchema(["stem", "options"], questionFields), "主管或管理员完整更新题目。");
-define("POST /api/exam-questions/import", objectSchema(["questions"], { questions: array(objectSchema(["stem", "options"], questionFields), { minItems: 1, maxItems: 500 }) }), "批量导入题库，先核验题目和正确答案索引。");
-define("DELETE /api/exam-questions/{id}", emptySchema, "删除题库题目，需要明确确认。");
-const examDraftFields: Record<string, JsonSchema> = { title: string({ minLength: 1, maxLength: 200 }), category: string({ minLength: 1, maxLength: 100 }), questionIds: array(string(), { minItems: 1, maxItems: 300 }), durationMinutes: integer({ minimum: 1, maximum: 240 }), passScore: integer({ minimum: 1, maximum: 100 }), targetRole: oneOf("all", "sales", "manager"), instructions: string({ maxLength: 2000 }) };
-const examAnswers = { type: "object", additionalProperties: { oneOf: [{ type: "integer", minimum: 0 }, { type: "array", items: { type: "integer", minimum: 0 } }] } };
-define("POST /api/exams", objectSchema(["title", "category", "questionIds"], examDraftFields), "主管或管理员创建考试草稿并使用真实题目 ID；创建不等于发布。");
-define("PATCH /api/exams/{id}", objectSchema([], examDraftFields), "修改尚无作答记录的考试草稿或试卷。");
-define("POST /api/exams/{id}/questions", objectSchema(["stem", "options"], questionFields), "为考试创建一道题目。");
-define("POST /api/exams/{id}/questions/import", objectSchema(["questions"], { questions: array(objectSchema(["stem", "options"], questionFields), { minItems: 1, maxItems: 300 }) }), "为考试批量导入题目。");
-define("PATCH /api/exams/{id}/publish", objectSchema(["assigneeIds"], { assigneeIds: array(string(), { minItems: 1, maxItems: 500 }), startAt: string({ format: "date-time" }), endAt: string({ format: "date-time" }), durationMinutes: integer({ minimum: 1, maximum: 240 }), passScore: integer({ minimum: 1, maximum: 100 }), maxAttempts: integer({ minimum: 1, maximum: 10 }), allowReview: boolean(), instructions: string({ maxLength: 2000 }) }), "发布考试必须冻结真实考生名单、时间与考试规则；服务端生成题目快照和指派记录。");
-define("PATCH /api/exams/{id}/close", emptySchema, "关闭考试会自动提交进行中的作答，必须明确确认影响。");
-define("DELETE /api/exams/{id}", emptySchema, "删除考试及其指派、快照和作答记录，需要明确确认。");
-define("POST /api/exams/bulk-delete", idsSchema, "批量删除考试及作答记录，需要单独确认完整清单。");
-define("POST /api/exams/{id}/start", emptySchema, "当前账号开始或恢复本人被指派的考试，服务端创建限时作答会话。");
-define("PATCH /api/exam-attempts/{id}/answers", objectSchema(["answers"], { answers: examAnswers }), "仅保存当前账号本人的进行中答案，不判分、不交卷。");
-define("POST /api/exam-attempts/{id}/submit", objectSchema([], { answers: examAnswers }), "提交当前账号本人的考试会话，分数完全由服务端发布快照计算。");
-define("POST /api/exams/{id}/submit", objectSchema([], { answers: examAnswers }), "旧版兼容交卷入口；新流程应使用开考会话和 attempt 提交接口。");
+// 批次3：题库/考试/作答的 Agent 接口契约（原 19 条）已随在线考试处置删除
 
 const reminderFields: Record<string, JsonSchema> = { title: string({ minLength: 1 }), rule: string({ minLength: 1 }), dueAt: string({ minLength: 1 }), channel: { type: "string", enum: ["站内"] }, ruleType: oneOf("quote_no_reply", "sample_feedback", "inactive_customer", "high_value_revisit", "custom_due"), targetStage: string(), days: integer({ minimum: 0, maximum: 90 }), generateTodo: boolean(), priority: oneOf("high", "medium", "normal"), enabled: boolean(), targetOwnerId: string() };
 define("POST /api/reminders", objectSchema([], reminderFields), "创建站内提醒规则；目标负责人必须在当前权限范围内。");
@@ -1240,21 +1194,19 @@ function refreshViewForPath(path: string) {
     ["/api/customers", "customers"], ["/api/leads", "leads"], ["/api/deals", "pipeline"], ["/api/todos", "todos"],
     ["/api/plan-", "plan"], ["/api/whatsapp", "whatsapp"], ["/api/reminders", "reminders"], ["/api/memos", "memos"],
     ["/api/development-email", "development-email"], ["/api/trade-documents", "documents"], ["/api/prospect", "lead-finder"],
-    ["/api/lead-finder", "lead-finder"], ["/api/agent/sales-", "sales-distillation"], ["/api/reports", "reports"], ["/api/orders", "orders"]
+    ["/api/lead-finder", "lead-finder"], ["/api/reports", "reports"], ["/api/orders", "orders"]
   ];
   return rules.find(([prefix]) => path.startsWith(prefix))?.[1] || "";
 }
 
 function completionFor(method: string, path: string): AgentCompletionEvidence {
-  if (method === "DELETE") return { type: "deleted_object", responsePaths: ["id", "deleted", "ok", "lead.id", "memo.id", "todo.id", "task.id", "template.id", "message.id", "question.id", "exam.id", "schedule.id", "rule.id", "memory.id", "product.id", "shipment.id"], description: "HTTP 成功且响应确认删除对象或状态" };
+  if (method === "DELETE") return { type: "deleted_object", responsePaths: ["id", "deleted", "ok", "lead.id", "memo.id", "todo.id", "task.id", "template.id", "message.id", "schedule.id", "rule.id", "memory.id", "product.id", "shipment.id"], description: "HTTP 成功且响应确认删除对象或状态" };
   const createPaths: Record<string, string[]> = {
     "/api/customers": ["customer.id"], "/api/leads": ["lead.id"], "/api/deals": ["deal.id"], "/api/todos": ["todo.id"],
     "/api/plan-tasks": ["task.id"], "/api/plan-templates": ["template.id"], "/api/memos": ["memo.id"], "/api/problems": ["problem.id"], "/api/competitors": ["competitor.id"],
     "/api/case-studies": ["caseStudy.id"], "/api/knowledge/assets": ["asset.id"], "/api/daily-reports": ["report.id"],
     "/api/daily-reports/{id}/comments": ["comment.id"], "/api/internal-messages": ["message.id"], "/api/internal-messages/system": ["message.id"],
-    "/api/commission/products": ["product.id"], "/api/commission/products/{id}/rules": ["rule.id"], "/api/commission/sales-records": ["record.id"],
-    "/api/exam-questions": ["question.id"], "/api/exams": ["exam.id"], "/api/reminders": ["reminder.id"], "/api/trade-documents": ["document.id"],
-    "/api/agent/sales-training": ["run.id"], "/api/agent/sales-distillation": ["distillation.id"],
+        "/api/reminders": ["reminder.id"], "/api/trade-documents": ["document.id"],
     "/api/agent/memories": ["memory.id"], "/api/agent/knowledge/documents": ["document.id"], "/api/agent/triggers": ["rule.id"],
     "/api/lead-finder/launch": ["run.id"],
     "/api/lead-finder/excel-imports": ["task.id"],

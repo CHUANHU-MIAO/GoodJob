@@ -21,7 +21,7 @@ import {
 } from "./models";
 import { refreshDashboardOnly } from "./dashboard";
 import { normalizeWhatsAppPhone, renderCustomers } from "./customers";
-import { rowValue } from "./exams";
+import { rowValue } from "./database-maintenance-core";
 import { badge, cookieValue, escapeHtml, qs, qsa } from "./shared";
 import { api, setButtonPending, toast } from "./ui";
 import { customerDocumentName } from "./leads";

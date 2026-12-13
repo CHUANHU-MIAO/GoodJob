@@ -19,18 +19,14 @@ import { getKnowledgeGovernanceRepository } from "../knowledge-governance.js";
 import { createAgentTriggerRule, deleteAgentTriggerRule, listAgentTriggerEvents, listAgentTriggerRules, runAgentTriggerRule, setAgentTriggerRuleStatus, updateAgentTriggerRule } from "../agent-triggers.js";
 import { agentModelMetrics, runAgentEvaluationSuite } from "../agent-model-governance.js";
 import { getAgentSkill, listAgentSkills, publicAgentSkill, rankAgentSkills, selectAgentSkills } from "../agent-skills.js";
-import { activateSalesPlaybook, createSalesDistillation, listDistillationSources, listSalesDistillations, listSalesPlaybookActivations, pauseSalesPlaybook, publishSalesDistillation } from "../sales-distillation.js";
-import { controlSalesTrainingRun, createSalesTrainingRun, getSalesTrainingRun, listSalesTrainingRuns, publishSalesTrainingRun, retrainSalesTrainingRun, updateSalesTrainingSample } from "../sales-training.js";
+// 批次3：销售蒸馏/销售训练/客户守护服务与端点已随处置删除
 import { controlOutreachSequence, listOutreachSequences } from "../outreach-sequences.js";
 import { type SessionUser } from "../types.js";
-import { controlCustomerMaintenanceWatch, createCustomerMaintenanceWatchDirect, customerMaintenanceWatchFor, listCustomerMaintenanceFindings, listCustomerMaintenanceWatches, previewCustomerMaintenance, runCustomerMaintenanceWatch } from "../customer-maintenance.js";
 import { getStore } from "../store.js";
 import {
   activeAgentBackgroundRunner,
   activeAgentTriggerRunner,
-  activeCustomerMaintenanceRunner,
   activeOutreachSequenceRunner,
-  activeSalesTrainingRunner,
   agentExecutionRuntime,
   asyncRoute,
   canSeeKnowledgeAsset,
@@ -305,152 +301,6 @@ export function registerAgentRoutes(app: Express) {
     const sequence = await controlOutreachSequence(getStore(), req.user!, req.params.id, action);
     void activeOutreachSequenceRunner?.synchronize();
     res.json({ sequence });
-  }));
-
-  app.get("/api/agent/customer-maintenance", requireAuth, (req, res) => {
-    const limit = z.coerce.number().int().min(1).max(100).catch(20).parse(req.query.limit);
-    res.json({ watches: listCustomerMaintenanceWatches(getStore(), req.user!, limit) });
-  });
-
-  // —— 自动维护中心（界面直连）———————————————————————————————
-  // 设计文档 W1：后端引擎早已在跑，这里只补"看得见 + 可控制"所需的入口。
-  // 创建不走 Agent 审批流（站内动作），发信等外部动作仍由发信批次冻结确认。
-  // 注意：`/preview` 与 `/:id/run` 必须注册在 `/:id/:action` 之前，否则会被它抢先匹配。
-
-  app.post("/api/agent/customer-maintenance/preview", requireAuth, asyncRoute(async (req, res) => {
-    const body = z.object({ rules: z.record(z.unknown()).optional() }).parse(req.body || {});
-    res.json(previewCustomerMaintenance(getStore(), req.user!, (body.rules || {}) as Record<string, unknown>));
-  }));
-
-  app.post("/api/agent/customer-maintenance", requireAuth, asyncRoute(async (req, res) => {
-    const body = z.object({
-      name: z.string().trim().min(1).max(120).optional(),
-      rules: z.record(z.unknown()).optional()
-    }).parse(req.body || {});
-    const watch = await createCustomerMaintenanceWatchDirect(getStore(), req.user!, {
-      name: body.name || "客户自动维护",
-      rules: body.rules || {}
-    });
-    void activeCustomerMaintenanceRunner?.synchronize();
-    res.status(201).json({ watch });
-  }));
-
-  app.post("/api/agent/customer-maintenance/:id/run", requireAuth, asyncRoute(async (req, res) => {
-    const store = getStore();
-    const watch = customerMaintenanceWatchFor(store, req.user!, req.params.id);
-    if (!watch) {
-      res.status(404).json({ message: "客户守护策略不存在或无权访问" });
-      return;
-    }
-    const result = await runCustomerMaintenanceWatch(store, watch);
-    res.json({
-      watch: result.watch,
-      findings: result.findings,
-      created: result.created,
-      skippedCount: result.skippedCount
-    });
-  }));
-
-  app.get("/api/agent/customer-maintenance/:id/findings", requireAuth, asyncRoute(async (req, res) => {
-    const limit = z.coerce.number().int().min(1).max(200).catch(50).parse(req.query.limit);
-    const store = getStore();
-    if (!customerMaintenanceWatchFor(store, req.user!, req.params.id)) {
-      res.status(404).json({ message: "客户守护策略不存在或无权访问" });
-      return;
-    }
-    res.json(listCustomerMaintenanceFindings(store, req.user!, req.params.id, limit));
-  }));
-
-  app.post("/api/agent/customer-maintenance/:id/:action", requireAuth, asyncRoute(async (req, res) => {
-    const action = z.enum(["pause", "resume", "cancel"]).parse(req.params.action);
-    const watch = await controlCustomerMaintenanceWatch(getStore(), req.user!, req.params.id, action);
-    void activeCustomerMaintenanceRunner?.synchronize();
-    res.json({ watch });
-  }));
-
-  app.get("/api/agent/sales-distillation/sources", requireAuth, (req, res) => {
-    res.json({ sources: listDistillationSources(getStore(), req.user!) });
-  });
-
-  app.get("/api/agent/sales-training", requireAuth, (req, res) => {
-    res.json({ runs: listSalesTrainingRuns(getStore(), req.user!) });
-  });
-
-  app.get("/api/agent/sales-training/:id", requireAuth, (req, res) => {
-    res.json({ run: getSalesTrainingRun(getStore(), req.user!, req.params.id) });
-  });
-
-  app.post("/api/agent/sales-training", requireAuth, asyncRoute(async (req, res) => {
-    const body = z.object({ sourceUserId: z.string().min(1).max(100), periodDays: z.coerce.number().int().min(7).max(365).optional().default(90) }).parse(req.body || {});
-    const run = await createSalesTrainingRun(getStore(), req.user!, body.sourceUserId, body.periodDays);
-    void activeSalesTrainingRunner?.synchronize();
-    res.status(201).json({ run });
-  }));
-
-  app.post("/api/agent/sales-training/:id/:action", requireAuth, asyncRoute(async (req, res, next) => {
-    const parsed = z.enum(["pause", "resume", "cancel", "retrain", "publish"]).safeParse(req.params.action);
-    if (!parsed.success) return next();
-    try {
-      if (parsed.data === "retrain") {
-        const run = await retrainSalesTrainingRun(getStore(), req.user!, req.params.id);
-        void activeSalesTrainingRunner?.synchronize();
-        res.status(201).json({ run });
-        return;
-      }
-      if (parsed.data === "publish") {
-        const result = await publishSalesTrainingRun(getStore(), req.user!, req.params.id);
-        res.json(result);
-        return;
-      }
-      const run = await controlSalesTrainingRun(getStore(), req.user!, req.params.id, parsed.data);
-      if (parsed.data === "resume") void activeSalesTrainingRunner?.synchronize();
-      res.json({ run });
-    } catch (error) {
-      const message = error instanceof Error ? error.message : "销售训练操作失败";
-      res.status(/无权|主管|管理员/u.test(message) ? 403 : 400).json({ message });
-    }
-  }));
-
-  app.patch("/api/agent/sales-training/:id/samples/:sampleId", requireAuth, asyncRoute(async (req, res) => {
-    const body = z.object({ label: z.enum(["positive", "negative", "neutral"]).optional(), included: z.boolean().optional(), managerNote: z.string().max(500).optional() }).parse(req.body || {});
-    const run = await updateSalesTrainingSample(getStore(), req.user!, req.params.id, req.params.sampleId, body);
-    res.json({ run });
-  }));
-
-  app.get("/api/agent/sales-distillation", requireAuth, (req, res) => {
-    res.json({
-      distillations: listSalesDistillations(getStore(), req.user!),
-      activations: listSalesPlaybookActivations(getStore(), req.user!)
-    });
-  });
-
-  app.post("/api/agent/sales-distillation", requireAuth, asyncRoute(async (req, res) => {
-    const body = z.object({
-      sourceUserId: z.string().min(1).max(100),
-      periodDays: z.coerce.number().int().min(7).max(365).optional().default(90)
-    }).parse(req.body || {});
-    const distillation = await createSalesDistillation(getStore(), req.user!, body.sourceUserId, body.periodDays);
-    res.status(201).json({ distillation });
-  }));
-
-  app.post("/api/agent/sales-distillation/:id/publish", requireAuth, asyncRoute(async (req, res) => {
-    try {
-      const distillation = await publishSalesDistillation(getStore(), req.user!, req.params.id);
-      res.json({ distillation });
-    } catch (error) {
-      const message = error instanceof Error ? error.message : "发布蒸馏打法失败";
-      res.status(/无权|需要主管|不存在/u.test(message) ? 403 : 400).json({ message });
-    }
-  }));
-
-  app.post("/api/agent/sales-distillation/:id/activate", requireAuth, asyncRoute(async (req, res) => {
-    const activation = await activateSalesPlaybook(getStore(), req.user!, req.params.id);
-    res.json({ activation, activations: listSalesPlaybookActivations(getStore(), req.user!) });
-  }));
-
-  app.post("/api/agent/sales-distillation/activations/:id/pause", requireAuth, asyncRoute(async (req, res) => {
-    const activation = await pauseSalesPlaybook(getStore(), req.user!, req.params.id);
-    res.json({ activation, activations: listSalesPlaybookActivations(getStore(), req.user!) });
   }));
 
   app.post("/api/agent/plan", requireAuth, asyncRoute(async (req, res) => {

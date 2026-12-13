@@ -19,8 +19,42 @@ import { countryFlag, openCustomerDrawer, renderCustomerDrawer } from "./custome
 import { api, setButtonPending, toast } from "./ui";
 import { formatLeadDate } from "./leads";
 import { formatDateTime } from "./deals";
-import { reminderRunNote } from "./commission";
 import { renderTopbarStats } from "./navigation";
+
+// 批次3：reminderRunNote 原位于 modules/commission.ts（提成对账已处置删除），逐字迁入本文件供提醒运行说明复用
+export function reminderRunNote(reminder: Reminder, liveTodos: number): { text: string; tone: "muted" | "amber" } {
+  const generates = reminder.generateTodo !== false;
+  const unit = `${reminder.days ?? 3} ${reminderTimeUnitText(reminder.timeUnit)}`;
+  if (!reminder.lastRunAt) {
+    if (!generates) return { tone: "amber", text: "未勾选「生成待办中心任务」：只记录命中统计，不产生待办" };
+    return liveTodos
+      ? { tone: "amber", text: `当前已存在 ${liveTodos} 条未完成待办 → 本次不会重复生成，完成后按 ${unit} 重新计时` }
+      : { tone: "muted", text: "尚未运行；命中且该客户没有未完成待办时会生成待办" };
+  }
+  const whom = (customers?: string[]) => {
+    const names = (customers || []).slice(0, 2).join("、");
+    if (!names) return "";
+    return (customers || []).length > 2 ? `（${names} 等）` : `（${names}）`;
+  };
+  const parts = (reminder.lastSkipReasons || [])
+    .filter((bucket) => bucket.count > 0)
+    .map((bucket) => {
+      if (bucket.reason === "generate-disabled") return `${bucket.count} 条命中未生成：规则未勾选「生成待办中心任务」，只统计`;
+      if (bucket.reason === "active-todo") return `${bucket.count} 条命中跳过${whom(bucket.customers)}：该客户已有未完成待办，完成后按 ${unit} 重新计时`;
+      if (bucket.reason === "cooldown") return `${bucket.count} 条命中跳过${whom(bucket.customers)}：待办刚完成，还在按 ${unit} 重新计时`;
+      return `${bucket.count} 条命中跳过`;
+    });
+  const created = reminder.lastCreatedCount || 0;
+  if (created) parts.unshift(`已生成 ${created} 条待办`);
+  if (!parts.length) {
+    const matched = reminder.lastMatchedCount || 0;
+    return matched
+      ? { tone: "muted", text: `命中 ${matched} 条，本次无需新建（已有待办覆盖）` }
+      : { tone: "muted", text: "本次没有命中记录" };
+  }
+  return { tone: created && (reminder.lastSkippedCount || 0) === 0 ? "muted" : "amber", text: parts.join("；") };
+}
+
 
 export function renderReminders(reminders: Reminder[]) {
   const list = qs<HTMLElement>("#reminders .task-list");

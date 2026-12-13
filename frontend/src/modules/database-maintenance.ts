@@ -10,10 +10,11 @@ import {
   mysqlImportRunning, mysqlImportSelection, renderDatabaseHistory
 } from "../prototype-api";
 import { type AccessControlOverview, type AccessControlPage, type AccessControlScope } from "./models";
+// 批次3：通用工具与类型已迁至 ./database-maintenance-core（原在已删除的 modules/exams.ts）
 import {
   type DatabaseMaintenanceJob, type DatabaseMaintenanceStatus, type DatabaseTableStat, databaseJobStatusLabel,
   databaseJobTypeLabel, formatFileSize, mysqlImportHeaders, setMysqlImportProgress
-} from "./exams";
+} from "./database-maintenance-core";
 import { escapeHtml, qs, qsa } from "./shared";
 import { api, toast } from "./ui";
 import { hasIamCapability, viewPermissionRequirements } from "./auth";
@@ -378,9 +379,9 @@ export const accessControlUiModules: AccessControlUiModule[] = [
   {
     id: "training",
     group: "培训知识",
-    name: "资料与考试",
-    summary: "资料维护、在线考试、题库和销售训练。",
-    views: ["knowledge", "exam", "question-bank", "sales-distillation"],
+    name: "资料与知识",
+    summary: "资料维护、知识库和销售训练知识。",
+    views: ["knowledge"],
     permissionCodes: ["training.read", "training.manage"],
     edition: "知识界面"
   },

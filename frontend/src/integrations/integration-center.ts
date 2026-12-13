@@ -76,7 +76,7 @@ function escapeHtml(value: unknown) {
 
 function category(connector: IntegrationCatalogItem) {
   if (["microsoft-365", "google-workspace", "google-drive-trade-docs"].includes(connector.code)) return "collaboration";
-  if (["odoo", "erpnext"].includes(connector.code)) return "erp";
+  if (["erpnext"].includes(connector.code)) return "erp"; // 批次3: odoo 条目已删除，保留 erpnext（暂缓保留项）
   if (connector.code.includes("logistics")) return "logistics";
   return "data";
 }

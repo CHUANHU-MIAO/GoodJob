@@ -9,7 +9,7 @@ import {
   SUPPLIER_GRADE_LABEL, SUPPLIER_PAGE_SIZE_OPTIONS, SUPPLIER_STATUS_META, SUPPLIER_STATUS_VALUES, type Supplier,
   type SupplierGrade, type SupplierStatus
 } from "./models";
-import { formatFileSize } from "./exams";
+import { formatFileSize } from "./database-maintenance-core";
 import { badge, cookieValue, escapeHtml, qs, qsa } from "./shared";
 import { countryFlag } from "./customer-detail";
 import { api, setButtonPending, toast } from "./ui";

@@ -38,12 +38,11 @@ import {
   toggleSuperMapSearch, toggleSuperWebSearch, updateProspectBatch, websiteContactDisplay, websiteDomain
 } from "./modules/prospecting";
 import { installIntegrationCenterInteractions, integrationCenterController, prefillLoginCredentials, workspaceTabKey } from "./modules/events";
+// 批次3：modules/exams（在线考试/题库）已处置删除；被保留模块复用的通用工具迁至 ./modules/database-maintenance-core
 import {
   type DatabaseMaintenanceEvent, type DatabaseMaintenanceJob, type MysqlImportSelection, databaseJobStatusLabel,
-  databaseJobTypeLabel, deleteBankQuestion, exportQuestionBank, formatFileSize, importQuestionBank,
-  mysqlImportHeaders, newQuestionDraft, openExamCategoryModal, openExamCreateModal, openQuestionBankPage,
-  renderQuestionBankRows, saveQuestion, setMysqlImportProgress
-} from "./modules/exams";
+  databaseJobTypeLabel, formatFileSize, mysqlImportHeaders, setMysqlImportProgress
+} from "./modules/database-maintenance-core";
 import {
   type AppState, type LeadAiParsed, activeTodos, appliedAgentUiSteps, badge, cookieValue, escapeHtml,
   newAgentConversationId, qs, qsa, renderDashboardCurrentDate, resolvedMemoDrafts, setFieldValue, storage, viewLabels
@@ -74,17 +73,16 @@ import {
   loadAgentSkills, loadAgentTriggers, openAgentGovernance, openAgentKnowledgeCenter, openAgentMemoryManager,
   openAgentTriggerManager, openSkillResourceModal, renderAgent, renderAgentSkillList
 } from "./modules/agent";
-import {
-  type MaintenanceMatrixRow, type MaintenancePresetKey, createSalesDistillationFromUi, loadSalesDistillationWorkspace,
-  maintenanceMatrixPresets, readMaintenanceMatrixInputs
-} from "./modules/sales-training";
+// 批次3：modules/sales-training 与 modules/sales-skill-center 已随销售训练/蒸馏处置删除；
+// 维护矩阵类型与预置表已迁入 modules/maintenance-center.ts
+import { type MaintenanceMatrixRow, type MaintenancePresetKey } from "./modules/maintenance-center";
 import { loadAccessControl, loadTrialAccounts } from "./modules/access-control";
 import { refreshApprovalCenter, refreshApprovalWorkflows, setupApprovalEvents } from "./modules/platform-approvals";
 import {
   applyAiProviderPreset, deleteAiConfig, loadOcrCard, newAiConfigDraft, recognizeOcrImage, removeOcrCard,
   saveAiConfig, testAiConfig, toggleAiConfigEnabled
 } from "./modules/tools";
-import { bindMaintenanceCenterEvents, loadMaintenanceCenter } from "./modules/maintenance-center";
+import { bindMaintenanceCenterEvents, loadMaintenanceCenter, maintenanceMatrixPresets, readMaintenanceMatrixInputs } from "./modules/maintenance-center";
 import {
   bindOutreachBatchesEvents, bindOutreachJourneyToolbar, bindOutreachPlanCreateButton,
   createLeadOutreachBatchFromSelection, createOutreachBatchFromSelection, loadOutreachBatches,
@@ -93,7 +91,7 @@ import {
 } from "./modules/outreach";
 import { bindExchangeEvents, loadExchangeData } from "./modules/exchange";
 // 批次2: 移除 modules/lead-ads 与 modules/wecom（社交运营/企微/广告模块已删除）
-import { bindSalesSkillCenterEvents, loadSalesSkillCenter } from "./modules/sales-skill-center";
+// 批次3: 移除 modules/sales-skill-center 引用（销售技能中心已处置）
 import { type ConfirmActionOptions, type ModalOptions, api, setButtonPending, toast } from "./modules/ui";
 import {
   canAccessWorkspaceView, hasIamCapability, initLocalOneClickLogin, initOfficialWhatsAppEntry, restoreViewAfterExternalJump, isAccessControlView, isPlatformOperator,
@@ -275,9 +273,7 @@ export const state: AppState = {
   knowledgeStatusFilter: "all",
   knowledgeTypeFilter: "all",
   selectedKnowledgeAssetId: null,
-  exams: [],
-  examQuestions: [],
-  examReport: null,
+  // 批次3：在线考试相关状态初始化已随处置删除
   ocrJob: null,
   websiteOpportunities: [],
   agentRun: null,
@@ -357,20 +353,7 @@ export const state: AppState = {
   selectedSupplierId: null,
   selectedSupplierIds: [],
   caseStudies: [],
-  commissionProducts: [],
-  commissionRules: [],
-  commissionRecords: [],
-  commissionCalculations: [],
-  commissionItems: [],
-  commissionCanManage: false,
-  commissionCanReview: false,
-  commissionCanSelectOwner: false,
-  commissionOwners: [],
-  selectedCommissionOwnerId: "",
-  commissionMonth: new Date().toISOString().slice(0, 7),
-  commissionFilter: "all",
-  selectedCommissionRecordId: null,
-  selectedCommissionCalculationId: null,
+  // 批次3：提成对账相关状态初始化已随处置删除
   accounts: [],
   executiveReport: null,
   reportNote: "",
@@ -396,12 +379,6 @@ export const state: AppState = {
   selectedPlanTemplateId: null,
   selectedCompetitorId: null,
   selectedCaseId: null,
-  selectedExamId: null,
-  selectedExamIds: [],
-  examCanManage: false,
-  examCandidates: [],
-  examWorkspaceMode: "mine",
-  selectedQuestionId: null,
   selectedDocumentId: null,
   selectedLeadFinderId: null,
   leadFinderFilter: "all",
@@ -3285,28 +3262,7 @@ function installEvents() {
     state[field] = (event.currentTarget as HTMLSelectElement).value;
     renderKnowledge();
   }));
-  qsa<HTMLButtonElement>("#exam .page-head .btn").forEach((button) => {
-    if (button.textContent?.includes("发布考试")) button.addEventListener("click", () => openExamCreateModal());
-    if (button.textContent?.includes("题库维护")) button.addEventListener("click", () => void openQuestionBankPage());
-    if (button.textContent?.includes("分类目考试维护")) button.addEventListener("click", openExamCategoryModal);
-  });
-  qs<HTMLButtonElement>("#backToExamButton")?.addEventListener("click", () => activateNavView("exam"));
-  qs<HTMLButtonElement>("#newQuestionButton")?.addEventListener("click", newQuestionDraft);
-  qsa<HTMLButtonElement>("#saveQuestionButton, #saveQuestionButtonBottom").forEach((button) => {
-    button.addEventListener("click", (event) => void saveQuestion(event.currentTarget as HTMLButtonElement));
-  });
-  qs<HTMLButtonElement>("#deleteQuestionButton")?.addEventListener("click", () => void deleteBankQuestion(state.selectedQuestionId || ""));
-  qs<HTMLButtonElement>("#importQuestionButton")?.addEventListener("click", (event) => void importQuestionBank(event.currentTarget as HTMLButtonElement));
-  qs<HTMLButtonElement>("#exportQuestionButton")?.addEventListener("click", () => void exportQuestionBank());
-  qs<HTMLInputElement>("#questionImportInput")?.addEventListener("change", (event) => {
-    const fileName = (event.currentTarget as HTMLInputElement).files?.[0]?.name || "支持 .xlsx / .xls / .csv 题库";
-    const label = qs<HTMLElement>("#questionImportFileName");
-    if (label) label.textContent = fileName;
-  });
-  ["#questionBankCategoryFilter", "#questionBankTypeFilter", "#questionBankSearchInput"].forEach((selector) => {
-    qs<HTMLElement>(selector)?.addEventListener("input", () => renderQuestionBankRows(state.examQuestions));
-    qs<HTMLElement>(selector)?.addEventListener("change", () => renderQuestionBankRows(state.examQuestions));
-  });
+  // 批次3：#exam/#question-bank 视图事件绑定已随在线考试处置删除
   // 批次2: 移除 #wecom「立即同步」按钮绑定（企微会话视图区块已随批次2注释隐藏）
   qs<HTMLButtonElement>("#aiSaveButton")?.addEventListener("click", (event) => void saveAiConfig(event.currentTarget as HTMLButtonElement));
   qs<HTMLButtonElement>("#aiTestButton")?.addEventListener("click", (event) => void testAiConfig(event.currentTarget as HTMLButtonElement));
@@ -3325,13 +3281,11 @@ function installEvents() {
   qs<HTMLButtonElement>("#agentKnowledgeStatus")?.addEventListener("click", () => void openAgentKnowledgeCenter());
   qs<HTMLButtonElement>("#agentTriggerStatus")?.addEventListener("click", () => void openAgentTriggerManager());
   qs<HTMLButtonElement>("#agentGovernanceStatus")?.addEventListener("click", () => void openAgentGovernance());
-  qs<HTMLButtonElement>("#salesDistillationButton")?.addEventListener("click", (event) => void createSalesDistillationFromUi(event.currentTarget as HTMLButtonElement));
   bindMaintenanceCenterEvents();
   bindFileCenterEvents();
   bindOutreachBatchesEvents();
   bindExchangeEvents();
-  bindSalesSkillCenterEvents();
-  qs<HTMLButtonElement>("#salesDistillationRefreshButton")?.addEventListener("click", () => void loadSalesDistillationWorkspace());
+  // 批次3：销售技能中心/销售蒸馏的事件绑定已随处置删除
   qs<HTMLButtonElement>("#agentNewPlanButton")?.addEventListener("click", () => {
     setFieldValue("#agentGoalInput", "");
     startNewAgentConversation();
@@ -4480,9 +4434,6 @@ export function activateNavView(view: string, after?: () => void) {
   if (view === "deal-archive") {
     void refreshDealArchive().catch((error) => toast(error instanceof Error ? error.message : "归档商机加载失败", "error"));
   }
-  if (view === "sales-distillation") {
-    void loadSalesDistillationWorkspace();
-  }
   if (view === "maintenance-center") {
     void loadMaintenanceCenter();
   }
@@ -4509,9 +4460,7 @@ export function activateNavView(view: string, after?: () => void) {
     void loadSenderMailboxes();
     void loadEmailTrackingConfig();
   }
-  if (view === "sales-skill-center") {
-    void loadSalesSkillCenter();
-  }
+  // 批次3：sales-skill-center 视图分发已随处置删除
   if (view === "kb-training") {
     // 静默加载：进入视图不弹提示（导航一次点击可能触发两次 activateNavView，弹两条一样的 toast 是噪音）。
     void loadKbTraining({ silent: true });

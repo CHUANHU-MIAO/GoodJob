@@ -179,14 +179,7 @@ export function systemConnectorCatalog(env: NodeJS.ProcessEnv = process.env): Ca
       description: "Gmail 与 Google Calendar 官方连接器",
       manifest: googleManifest
     },
-    {
-      code: "odoo",
-      name: "Odoo",
-      type: "official_api",
-      status: "deprecated",
-      description: "已从当前开发范围移除",
-      manifest: { schemaVersion: "1.0", stage: "planned", approvedHosts: [], allowedPorts: [443] }
-    },
+    // 批次3: odoo 连接器条目已处置删除（原 status: deprecated、无实现/表/路由），历史记录见 docs/goodjob-assessment/20-batch3-execution-record.md
     {
       code: "erpnext",
       name: "ERPNext",

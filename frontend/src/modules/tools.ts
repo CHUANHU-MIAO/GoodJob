@@ -395,9 +395,9 @@ export function renderAiConfig(config: AiModelConfig | null) {
     leadFinder: config?.useLeadFinder ?? true,
     websiteParse: false,
     scoring: config?.useScoring ?? true,
-    emailDraft: config?.useEmailDraft ?? true,
-    exam: config?.useExam ?? false
+    emailDraft: config?.useEmailDraft ?? true
   };
+  // 批次3：在线考试已处置删除，AI 配置中的考试用途（useExam）开关不再渲染
   const useCount = Object.values(useFlags).filter(Boolean).length;
   if (countText) countText.textContent = `${state.aiConfigs.length} 个配置实例`;
   if (list) {
@@ -409,7 +409,7 @@ export function renderAiConfig(config: AiModelConfig | null) {
     ` : "";
     const savedRows = state.aiConfigs.map((item) => {
       const itemPreset = aiProviderPresets[item.provider] || aiProviderPresets.custom;
-      const itemUseCount = [item.useLeadFinder, item.useWebsiteParse, item.useScoring, item.useEmailDraft, item.useExam].filter(Boolean).length;
+      const itemUseCount = [item.useLeadFinder, item.useWebsiteParse, item.useScoring, item.useEmailDraft].filter(Boolean).length;
       const active = !state.aiDraftMode && item.id === state.selectedAiConfigId;
       return `
         <button class="ai-instance-row ${active ? "active" : ""}" type="button" data-ai-config-id="${escapeHtml(item.id)}">
@@ -532,8 +532,7 @@ export function renderAiConfig(config: AiModelConfig | null) {
     ["#aiUseLeadFinder", useFlags.leadFinder],
     ["#aiUseWebsiteParse", useFlags.websiteParse],
     ["#aiUseScoring", useFlags.scoring],
-    ["#aiUseEmailDraft", useFlags.emailDraft],
-    ["#aiUseExam", useFlags.exam]
+    ["#aiUseEmailDraft", useFlags.emailDraft]
   ].forEach(([selector, checked]) => {
     const input = qs<HTMLInputElement>(String(selector));
     if (input && !draftMode) input.checked = Boolean(checked);
@@ -566,7 +565,7 @@ function collectAiConfigPayload() {
       useWebsiteParse: false,
       useScoring: Boolean(qs<HTMLInputElement>("#aiUseScoring")?.checked),
       useEmailDraft: Boolean(qs<HTMLInputElement>("#aiUseEmailDraft")?.checked),
-      useExam: Boolean(qs<HTMLInputElement>("#aiUseExam")?.checked)
+      useExam: false
     };
   }
   return {
@@ -583,7 +582,7 @@ function collectAiConfigPayload() {
     useWebsiteParse: false,
     useScoring: state.aiConfig?.useScoring ?? true,
     useEmailDraft: state.aiConfig?.useEmailDraft ?? true,
-    useExam: state.aiConfig?.useExam ?? false
+    useExam: false
   };
 }
 
@@ -632,8 +631,6 @@ export function newAiConfigDraft(provider = "openai") {
   });
   const leadFinder = qs<HTMLInputElement>("#aiUseLeadFinder");
   if (leadFinder) leadFinder.checked = true;
-  const exam = qs<HTMLInputElement>("#aiUseExam");
-  if (exam) exam.checked = false;
   renderAiConfig(null);
 }
 

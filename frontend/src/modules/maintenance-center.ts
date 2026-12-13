@@ -4,14 +4,84 @@
  * 由 prototype-api.ts 拆分而来：代码逐字迁移。本模块只包含函数、类型和字面量初始化的状态，
  * 加载期执行的代码（顶层语句与依赖其他变量的初始化）都留在入口 prototype-api.ts，按原顺序执行。
  */
-import { activateNavView, currentMaintenanceMatrixRows, maintenanceMatrixPreset, renderMaintenanceMatrix, state } from "../prototype-api";
+import { activateNavView, currentMaintenanceMatrixRows, maintenanceMatrixDraft, maintenanceMatrixPreset, renderMaintenanceMatrix, state } from "../prototype-api";
 import {
   type CustomerMaintenanceFinding, type CustomerMaintenanceFindingsView, type CustomerMaintenancePreview,
   type CustomerMaintenanceWatch
 } from "./models";
 import { refreshDashboardOnly, renderTodos, updateTodoChips } from "./dashboard";
 import { escapeHtml, qs, qsa } from "./shared";
-import { maintenanceMatrixPresets, maintenancePriorityText, maintenanceReasonLabels, readMaintenanceMatrixInputs } from "./sales-training";
+// 批次3：以下维护矩阵/文案工具原位于 modules/sales-training.ts，已逐字迁入本文件（原文件随销售训练/蒸馏处置删除）
+// —— 自动维护中心（独立视图）——————————————————————————
+export const maintenanceReasonLabels: Record<string, string> = {
+  low_health: "健康度低于阈值",
+  overdue_followup: "客户跟进已逾期",
+  inactive_customer: "超期未跟进",
+  missing_next_action: "商机缺少下一动作",
+  next_action_due: "商机下一动作已到期"
+};
+
+export const maintenancePriorityText: Record<string, string> = { high: "高", medium: "中", normal: "低" };
+
+export interface MaintenanceMatrixRow {
+  id: string;
+  label: string;
+  grades: Array<"A" | "B" | "C" | "D">;
+  intervalHours: number;
+  inactivityDays: number;
+  healthBelow: number;
+  maxTodosPerRun: number;
+  intensity: string;
+  automation: string;
+}
+
+export type MaintenancePresetKey = "aggressive" | "balanced" | "conservative";
+
+/**
+ * 等级矩阵不 1:1 映射成一个 watch —— 后端 rules.grades 的语义是「哪些等级纳入扫描」，
+ * 不支持「每个等级不同阈值」。所以界面呈现为矩阵，底层生成 A / B / C+D 三个守护策略。
+ */
+export const maintenanceMatrixPresets: Record<MaintenancePresetKey, { label: string; note: string; rows: MaintenanceMatrixRow[] }> = {
+  aggressive: {
+    label: "激进",
+    note: "全等级密集跟进。适合人手充足、需要快速激活存量客户的阶段。",
+    rows: [
+      { id: "a", label: "A 级", grades: ["A"], intervalHours: 6, inactivityDays: 2, healthBelow: 75, maxTodosPerRun: 10, intensity: "高", automation: "建待办 + 生成发信草稿" },
+      { id: "b", label: "B 级", grades: ["B"], intervalHours: 12, inactivityDays: 4, healthBelow: 65, maxTodosPerRun: 10, intensity: "中", automation: "建待办 + 生成发信草稿" },
+      { id: "cd", label: "C / D 级", grades: ["C", "D"], intervalHours: 24, inactivityDays: 10, healthBelow: 50, maxTodosPerRun: 5, intensity: "低", automation: "仅建待办" }
+    ]
+  },
+  balanced: {
+    label: "均衡",
+    note: "推荐。A 级 12 小时盯一次，B 级每天一次，C/D 两天一次。历史数据较多时建议先只启用 A、B 两行观察命中质量。",
+    rows: [
+      { id: "a", label: "A 级", grades: ["A"], intervalHours: 12, inactivityDays: 3, healthBelow: 70, maxTodosPerRun: 8, intensity: "高", automation: "建待办 + 生成发信草稿" },
+      { id: "b", label: "B 级", grades: ["B"], intervalHours: 24, inactivityDays: 7, healthBelow: 60, maxTodosPerRun: 8, intensity: "中", automation: "建待办 + 生成发信草稿" },
+      { id: "cd", label: "C / D 级", grades: ["C", "D"], intervalHours: 48, inactivityDays: 14, healthBelow: 50, maxTodosPerRun: 5, intensity: "低", automation: "仅建待办" }
+    ]
+  },
+  conservative: {
+    label: "保守",
+    note: "只守 A / B 两档，C / D 交给月度复核，避免打扰低价值客户。",
+    rows: [
+      { id: "a", label: "A 级", grades: ["A"], intervalHours: 24, inactivityDays: 5, healthBelow: 70, maxTodosPerRun: 5, intensity: "中", automation: "建待办 + 生成发信草稿" },
+      { id: "b", label: "B 级", grades: ["B"], intervalHours: 72, inactivityDays: 14, healthBelow: 55, maxTodosPerRun: 5, intensity: "低", automation: "仅建待办" }
+    ]
+  }
+};
+
+export function readMaintenanceMatrixInputs() {
+  if (!maintenanceMatrixDraft.length) return;
+  const fields = ["inactivityDays", "healthBelow", "intervalHours", "maxTodosPerRun"] as const;
+  for (const row of maintenanceMatrixDraft) {
+    for (const field of fields) {
+      const input = qs<HTMLInputElement>(`#maintenanceMatrixBody [data-matrix-row="${row.id}"][data-matrix-field="${field}"]`);
+      if (!input) continue;
+      const value = Number(input.value);
+      if (Number.isFinite(value)) row[field] = Math.round(value);
+    }
+  }
+}
 import { api, setButtonPending, toast } from "./ui";
 import { formatDateTime } from "./deals";
 

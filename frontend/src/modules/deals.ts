@@ -6,7 +6,6 @@
  */
 import { activateNavView, closeModal, confirmAction, openModal, state } from "../prototype-api";
 import {
-  type CommissionCalculation, type CommissionItem, type CommissionOwner, type CommissionProduct, type CommissionRule,
   type Customer, type CustomsDocument, type CustomsGenerationSource, type Deal, type DealEvent, type DealItem,
   type DealRecommendation, type DocumentLetterhead, type MonthlySalesRecord, type TradeDocument,
   type TradeDocumentItem
@@ -17,7 +16,6 @@ import { loadProspectFeedback } from "./lead-finder";
 import { dealItemsOf, dealItemsSummary, dealProductsText } from "./customer-detail";
 import { api, setButtonPending, toast } from "./ui";
 import { customerDocumentName } from "./leads";
-import { renderCommission } from "./commission";
 import {
   defaultTradeDocument, documentTypeLabel, fillDocumentEditor, formatDocumentTableMoney, openQuoteHistoryForDeal,
   todayDateInput
@@ -1852,90 +1850,4 @@ async function saveDeal() {
   toast(dealId ? "商机已更新" : "商机已新增");
 }
 
-export function commissionStatusLabel(status: string) {
-  const map: Record<string, string> = { draft: "待确认", confirmed: "已确认", reviewed: "已复核", locked: "已锁定", pending: "待计算", calculated: "已计算" };
-  return map[status] || status;
-}
-
-export function commissionStatusTone(status: string) {
-  if (status === "locked" || status === "reviewed" || status === "confirmed" || status === "calculated") return "green";
-  if (status === "draft" || status === "pending") return "amber";
-  return "gray";
-}
-
-export function commissionRuleLabel(rule?: CommissionRule) {
-  if (!rule) return "未配置";
-  if (rule.ruleType === "rate") return `销售额 ${(rule.rate * 100).toFixed(2)}%`;
-  if (rule.ruleType === "fixed") return `固定 ${currencyAmount(rule.fixedAmount)} / 件`;
-  if (rule.ruleType === "gross_profit") return `毛利 ${(rule.grossProfitRate * 100).toFixed(2)}%`;
-  if (rule.ruleType === "tier") return "阶梯计提";
-  return "不计提";
-}
-
-export function commissionExchangeSourceLabel(source?: string) {
-  if (source === "finance") return "财务汇率";
-  if (source === "manual") return "手工汇率";
-  return "待核汇率";
-}
-
-export function findCommissionProductForRecord(record: MonthlySalesRecord) {
-  const normalized = record.productName.trim().toLowerCase();
-  return state.commissionProducts.find((product) => product.id === record.productId)
-    || state.commissionProducts.find((product) => product.status === "active" && (
-      product.name.toLowerCase() === normalized ||
-      product.model.toLowerCase() === normalized ||
-      normalized.includes(product.name.toLowerCase()) ||
-      (product.model && normalized.includes(product.model.toLowerCase()))
-    ));
-}
-
-export function activeRuleForProduct(productId = "") {
-  return state.commissionRules
-    .filter((rule) => rule.productId === productId && rule.enabled)
-    .filter((rule) => (!rule.effectiveFrom || rule.effectiveFrom <= state.commissionMonth) && (!rule.effectiveTo || rule.effectiveTo >= state.commissionMonth))
-    .sort((left, right) => (right.effectiveFrom || "").localeCompare(left.effectiveFrom || "") || right.createdAt.localeCompare(left.createdAt))[0];
-}
-
-export function estimateCommissionForRecord(record: MonthlySalesRecord) {
-  const product = findCommissionProductForRecord(record);
-  const rule = activeRuleForProduct(product?.id || record.productId);
-  const sales = Number(record.settlementAmount || record.salesAmount || 0);
-  if (!rule || rule.ruleType === "none") return 0;
-  if (rule.ruleType === "rate") return sales * Number(rule.rate || 0);
-  if (rule.ruleType === "fixed") return Number(record.quantity || 1) * Number(rule.fixedAmount || 0);
-  if (rule.ruleType === "gross_profit") {
-    const cost = Number(product?.costPrice || 0) * Number(record.quantity || 0);
-    return Math.max(0, sales - cost) * Number(rule.grossProfitRate || 0);
-  }
-  if (rule.ruleType === "tier") {
-    try {
-      const tiers = JSON.parse(rule.tierJson || "[]") as Array<{ from?: number; to?: number; rate?: number }>;
-      const matched = tiers.find((tier) => sales >= Number(tier.from || 0) && sales < Number(tier.to || Number.MAX_SAFE_INTEGER));
-      return sales * Number(matched?.rate || 0);
-    } catch {
-      return 0;
-    }
-  }
-  return 0;
-}
-
-export async function refreshCommissionData() {
-  const [products, records, calculations] = await Promise.all([
-    api<{ products: CommissionProduct[]; rules: CommissionRule[]; canManage: boolean; canSelectOwner: boolean; owners: CommissionOwner[] }>("/api/commission/products"),
-    api<{ records: MonthlySalesRecord[]; owners?: CommissionOwner[]; canSelectOwner?: boolean; selectedOwnerId?: string }>(`/api/commission/sales-records?month=${encodeURIComponent(state.commissionMonth)}&ownerId=${encodeURIComponent(state.selectedCommissionOwnerId || "")}`),
-    api<{ calculations: CommissionCalculation[]; items: CommissionItem[]; canReview: boolean; canSelectOwner?: boolean; owners?: CommissionOwner[]; selectedOwnerId?: string }>(`/api/commission/calculations?month=${encodeURIComponent(state.commissionMonth)}&ownerId=${encodeURIComponent(state.selectedCommissionOwnerId || "")}`)
-  ]);
-  state.commissionProducts = products.products;
-  state.commissionRules = products.rules;
-  state.commissionCanManage = products.canManage;
-  state.commissionCanSelectOwner = products.canSelectOwner;
-  state.commissionOwners = products.owners || records.owners || calculations.owners || [];
-  state.selectedCommissionOwnerId = state.commissionCanSelectOwner
-    ? (records.selectedOwnerId || calculations.selectedOwnerId || state.selectedCommissionOwnerId || "all")
-    : (state.user?.id || "");
-  state.commissionRecords = records.records;
-  state.commissionCalculations = calculations.calculations;
-  state.commissionItems = calculations.items;
-  state.commissionCanReview = calculations.canReview;
-  renderCommission();
-}
+// 批次3：提成预估/提成状态辅助与 refreshCommissionData 已随提成对账处置删除

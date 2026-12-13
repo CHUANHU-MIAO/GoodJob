@@ -180,46 +180,11 @@ function updateChecksum(document: AgentKnowledgeDocument) {
 }
 
 function distillationDocuments(store: CrmStore, actor: AgentActor): AgentKnowledgeDocument[] {
-  return store.salesDistillations
-    .filter((item) => item.status === "published" && sameTeam(actor, item.teamId))
-    .map((item) => {
-      const content = [
-        ...item.patterns,
-        ...item.playbook.map((entry) => `${entry.stage}：${entry.action}；依据：${entry.evidence}`),
-        ...item.coachingActions.map((entry) => `训练动作：${entry}`)
-      ].join("\n");
-      const publishedAt = item.publishedAt || item.createdAt;
-      return {
-        id: `distillation.${item.id}`,
-        ownerId: item.createdBy,
-        teamId: item.teamId,
-        kind: "playbook",
-        scope: "team",
-        module: "sales",
-        title: `${item.sourceUserName} 业务打法`,
-        summary: `${item.periodDays} 天业务样本形成的已发布团队打法`,
-        content,
-        keywords: ["业务员蒸馏", "销售打法", ...item.playbook.map((entry) => entry.stage)],
-        roles: [],
-        permissionCodes: ["agent.use"],
-        toolRefs: ["distillation.list_playbooks", "distillation.activate_playbook"],
-        successCriteria: item.coachingActions,
-        failureCases: [],
-        sourceType: "distillation",
-        sourceId: item.id,
-        status: "published",
-        trustLevel: "reviewed",
-        version: "1.0.0",
-        revision: 1,
-        checksum: hashKnowledge({ id: item.id, content }),
-        publishedBy: item.publishedBy || item.createdBy,
-        publishedAt,
-        usageCount: 0,
-        lastUsedAt: "",
-        createdAt: item.createdAt,
-        updatedAt: publishedAt
-      };
-    });
+  // 批次3：销售蒸馏（sales-distillation）已处置删除，此知识入口保留但恒为空，
+  // 保持函数签名与调用点不变，待批次 5 清理 sales_distillations 表后一并移除。
+  void store;
+  void actor;
+  return [];
 }
 
 export function listAgentKnowledgeDocuments(store: CrmStore, actor: AgentActor, options: {
@@ -353,7 +318,6 @@ function goalDomainModule(query: string, activeView = "") {
     communication: "whatsapp",
     research: "ai-research",
     maintenance: "customers",
-    "sales-training": "sales-distillation",
     knowledge: "knowledge"
   };
   return {

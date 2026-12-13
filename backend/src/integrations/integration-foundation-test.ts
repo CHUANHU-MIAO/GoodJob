@@ -77,7 +77,6 @@ assert.equal(activeErpNext?.status, "active");
 assert.equal(activeErpNext?.manifest.driver, "erpnext");
 assert.equal(activeErpNext?.manifest.authentication, "api_token");
 assert.equal(JSON.stringify(activeErpNext?.manifest).includes("apiSecret"), true);
-assert.equal(systemConnectorCatalog({ NODE_ENV: "test" }).find((item) => item.code === "odoo")?.status, "deprecated");
 assert.equal(systemConnectorCatalog({ NODE_ENV: "test" }).find((item) => item.code === "international-logistics")?.status, "active");
 const weCom = systemConnectorCatalog({ NODE_ENV: "test" }).find((item) => item.code === "wecom");
 assert.equal(weCom?.status, "active");

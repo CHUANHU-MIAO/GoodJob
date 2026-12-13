@@ -7,14 +7,13 @@
 import {
   type AgentConversation, type AgentGovernance, type AgentKnowledgeDocument, type AgentKnowledgeOverview,
   type AgentMemory, type AgentMissionCheckpoint, type AgentRun, type AgentSkill, type AgentTriggerEvent,
-  type AgentTriggerRule, type AiModelConfig, type CaseStudy, type CollaborationUser, type CommissionCalculation,
-  type CommissionItem, type CommissionOwner, type CommissionProduct, type CommissionRule, type Competitor,
+  type AgentTriggerRule, type AiModelConfig, type CaseStudy, type CollaborationUser, type Competitor,
   type Customer, type CustomerMaintenanceFindingsView, type CustomerMaintenancePreview, type CustomerMaintenanceWatch,
   type DailyReport, type DailyReportComment, type DashboardPeriod, type DashboardSummary, type Deal, type DealEvent,
   type DevelopmentEmailDraft, type DevelopmentEmailScenario, type DocumentAssetsResponse, type DocumentDefaultProfile,
-  type Exam, type ExamCandidate, type ExamQuestion, type ExamReport, type ExecutiveReport, type IamCapabilitySnapshot,
+  type ExecutiveReport, type IamCapabilitySnapshot,
   type ImportExportJob, type InternalMessage, type KnowledgeAsset, type Lead, type LeadActivity,
-  type LeadProviderStatus, type Memo, type MonthlySalesRecord, type OcrJob, type OrganizationIdentityConflictItem,
+  type LeadProviderStatus, type Memo, type OcrJob, type OrganizationIdentityConflictItem,
   type OutreachSequence, type Peer, type PeerRelation, type PlanTask, type PlanTemplate, type ProblemItem,
   type ProcurementContext, type Product, type ProspectAssignee, type ProspectPerformance,
   type ProspectQualificationViewApi, type ProspectScheduleApiRecord, type ProspectStrategySuggestion,
@@ -111,9 +110,7 @@ export interface AppState {
   knowledgeStatusFilter: string;
   knowledgeTypeFilter: string;
   selectedKnowledgeAssetId: string | null;
-  exams: Exam[];
-  examQuestions: ExamQuestion[];
-  examReport: ExamReport | null;
+  // 批次3：在线考试相关状态字段（exams/examQuestions/examReport 等）已随处置删除
   ocrJob: OcrJob | null;
   websiteOpportunities: WebsiteOpportunity[];
   agentRun: AgentRun | null;
@@ -194,20 +191,7 @@ export interface AppState {
   selectedSupplierId: string | null;
   selectedSupplierIds: string[];
   caseStudies: CaseStudy[];
-  commissionProducts: CommissionProduct[];
-  commissionRules: CommissionRule[];
-  commissionRecords: MonthlySalesRecord[];
-  commissionCalculations: CommissionCalculation[];
-  commissionItems: CommissionItem[];
-  commissionCanManage: boolean;
-  commissionCanReview: boolean;
-  commissionCanSelectOwner: boolean;
-  commissionOwners: CommissionOwner[];
-  selectedCommissionOwnerId: string;
-  commissionMonth: string;
-  commissionFilter: "all" | "draft" | "confirmed";
-  selectedCommissionRecordId: string | null;
-  selectedCommissionCalculationId: string | null;
+  // 批次3：提成对账相关状态字段（commissionProducts 等）已随处置删除
   accounts: User[];
   executiveReport: ExecutiveReport | null;
   reportNote: string;
@@ -233,12 +217,7 @@ export interface AppState {
   selectedPlanTemplateId: string | null;
   selectedCompetitorId: string | null;
   selectedCaseId: string | null;
-  selectedExamId: string | null;
-  selectedExamIds: string[];
-  examCanManage: boolean;
-  examCandidates: ExamCandidate[];
-  examWorkspaceMode: "manage" | "mine" | "results";
-  selectedQuestionId: string | null;
+  // 批次3：selectedQuestionId（题库选中题）已随在线考试处置删除
   selectedDocumentId: string | null;
   selectedLeadFinderId: string | null;
   leadFinderFilter: "all" | "pending" | "high" | "duplicate" | "shortlisted";
@@ -296,7 +275,6 @@ export const viewLabels: Record<string, string> = {
   // 批次2: 移除 "lead-ads" 视图标题（表单线索视图已移除）
   "approval-center": "审批中心",
   "approval-workflows": "审批设置",
-  "sales-distillation": "销售训练",
   leads: "线索",
   customers: "客户",
   suppliers: "供应商",
@@ -317,13 +295,12 @@ export const viewLabels: Record<string, string> = {
   "plan-growth": "计划任务",
   documents: "单据平台",
   "file-center": "文件中心",
-  commission: "提成对账",
+  // 批次3：提成对账视图标题已随处置删除
   leaderboard: "排行",
   reports: "报表",
   knowledge: "资料维护",
   "kb-training": "知识库训练",
-  exam: "在线考试",
-  "question-bank": "题库维护",
+  // 批次3：exam/question-bank 视图标题已随在线考试处置删除
   // 批次2: 移除 wecom 视图标题（企微会话视图已移除）
   "daily-reports": "团队日报",
   inbox: "消息通知",
@@ -341,7 +318,6 @@ export const viewLabels: Record<string, string> = {
   "maintenance-center": "自动维护中心",
   "outreach-batches": "自动发信",
   "mail-settings": "邮箱设置",
-  "sales-skill-center": "销售技能中心",
   "member-management": "成员管理",
   "organization-structure": "组织架构",
   "role-management": "角色管理",

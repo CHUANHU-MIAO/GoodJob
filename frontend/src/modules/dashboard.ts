@@ -8,10 +8,9 @@ import * as echarts from "echarts";
 import { isLeadSourceAutoSelected } from "../lead-source-selection";
 import { activateNavView, confirmAction, createCliAcquireJob, loadProspectRuns, renderMemos, renderProspectList, state } from "../prototype-api";
 import {
-  type AiEngineJobView, type AiModelConfig, type CaseStudy, type CommissionCalculation, type CommissionItem,
-  type CommissionOwner, type CommissionProduct, type CommissionRule, type Competitor, type Customer,
+  type AiEngineJobView, type AiModelConfig, type CaseStudy, type Competitor, type Customer,
   type DashboardSummary, type Deal, type DealEvent, type DocumentAssetsResponse, type DocumentDefaultProfile,
-  EXCHANGE_RATE_REFRESH_MS, type Exam, type ExamCandidate, type ExamReport, type ImportExportJob, type KnowledgeAsset,
+  EXCHANGE_RATE_REFRESH_MS, type ImportExportJob, type KnowledgeAsset,
   type Lead, type LeadProviderStatus, type Memo, type MonthlySalesRecord, type OcrJob, type Peer, type PlanTask,
   type PlanTemplate, type ProblemItem, type Product, type ProspectAssignee, type Reminder, type Shipment,
   type TodayExchangeRates, type Todo, type TradeDocument, type User, type WebsiteOpportunity
@@ -21,7 +20,6 @@ import {
   renderSuperAiDiscoveryOption, renderSuperMapSearchOption, renderSuperWebSearchOption, renderWebsiteOpportunities,
   websiteDomain
 } from "./prospecting";
-import { renderExams } from "./exams";
 import {
   type AppState, activeTodos, badge, currentLocalDateIso, escapeHtml, historyTodos, money, parseTodoDate, qs, qsa,
   setFieldValue, storage, todoTypeText
@@ -35,7 +33,6 @@ import { renderAiConfig, renderOcr } from "./tools";
 import { api, setButtonPending, toast } from "./ui";
 import { renderLeads } from "./leads";
 import { formatDateTime, refreshClosedDeals, renderPipeline } from "./deals";
-import { renderCommission } from "./commission";
 import { openReminderTaskResult, renderCaseStudies, renderCompetitors, renderPeers, renderProblems, renderReminders } from "./workspace";
 import { renderJobs, renderTradeDocuments } from "./trade-documents";
 // 批次2: 移除 renderWecom（企微会话视图模块 modules/wecom.ts 已删除）
@@ -59,7 +56,7 @@ export async function refreshAll(user: User) {
   await loadIamCapabilities(user);
   // 批次2: 移除平台运维身份分支（refreshPlatformOperations 已随平台运营后台移除，平台身份回落到普通工作台渲染）
   renderDashboardCache(user);
-  const [summary, customers, publicCustomers, leadsResp, leadTrashResp, todos, deals, reminders, jobs, tradeDocs, documentDefaults, documentAssets, knowledge, exams, ocr, websiteOps, prospectAssignees, aiConfig, problems, memos, deletedMemos, planTasks, planTemplates, competitors, peers, caseStudies, commissionProducts, commissionRecords, commissionCalculations] = await Promise.all([
+  const [summary, customers, publicCustomers, leadsResp, leadTrashResp, todos, deals, reminders, jobs, tradeDocs, documentDefaults, documentAssets, knowledge, ocr, websiteOps, prospectAssignees, aiConfig, problems, memos, deletedMemos, planTasks, planTemplates, competitors, peers, caseStudies] = await Promise.all([
     api<DashboardSummary>("/api/dashboard/summary"),
     api<{ customers: Customer[]; mineCount: number; publicCount: number }>("/api/customers"),
     api<{ customers: Customer[]; mineCount: number; publicCount: number }>("/api/customers?scope=public"),
@@ -74,7 +71,6 @@ export async function refreshAll(user: User) {
     api<DocumentAssetsResponse>("/api/document-assets"),
     // 批次2: 移除 /api/wecom/messages 拉取（企微会话视图已移除；后端该端点属批次4通信模块，保留）
     api<{ assets: KnowledgeAsset[] }>("/api/knowledge/assets"),
-    api<{ exams: Exam[]; report: ExamReport; canManage: boolean; candidates: ExamCandidate[] }>("/api/exams"),
     api<{ job: OcrJob }>("/api/tools/ocr/jobs/current"),
     api<{ opportunities: WebsiteOpportunity[] }>("/api/tools/website-opportunities"),
     api<{ assignees: ProspectAssignee[] }>("/api/prospect-list/assignees"),
@@ -87,9 +83,7 @@ export async function refreshAll(user: User) {
     api<{ competitors: Competitor[] }>("/api/competitors"),
     api<{ peers: Peer[]; mineCount?: number; sharedCount?: number; sharedByMeCount?: number }>("/api/peers"),
     api<{ caseStudies: CaseStudy[] }>("/api/case-studies"),
-    api<{ products: CommissionProduct[]; rules: CommissionRule[]; canManage: boolean; canSelectOwner: boolean; owners: CommissionOwner[] }>("/api/commission/products"),
-    api<{ records: MonthlySalesRecord[]; owners?: CommissionOwner[]; canSelectOwner?: boolean; selectedOwnerId?: string }>(`/api/commission/sales-records?month=${encodeURIComponent(state.commissionMonth)}&ownerId=${encodeURIComponent(state.selectedCommissionOwnerId || "")}`),
-    api<{ calculations: CommissionCalculation[]; items: CommissionItem[]; canReview: boolean; canSelectOwner?: boolean; owners?: CommissionOwner[]; selectedOwnerId?: string }>(`/api/commission/calculations?month=${encodeURIComponent(state.commissionMonth)}&ownerId=${encodeURIComponent(state.selectedCommissionOwnerId || "")}`)
+    // 批次3：提成对账（/api/commission/*）已处置删除，仪表盘不再拉取提成数据
   ]);
   state.user = user;
   state.summary = summary;
@@ -111,11 +105,7 @@ export async function refreshAll(user: User) {
   state.documentDefaultsCanManage = documentDefaults.canManage;
   state.documentAssets = documentAssets;
   state.knowledgeAssets = knowledge.assets;
-  state.exams = exams.exams;
-  state.examReport = exams.report;
-  state.examCanManage = exams.canManage;
-  state.examCandidates = exams.candidates || [];
-  state.examWorkspaceMode = exams.canManage ? "manage" : "mine";
+  // 批次3：在线考试已处置删除，仪表盘不再拉取/渲染考试数据
   state.ocrJob = ocr.job;
   state.websiteOpportunities = websiteOps.opportunities;
   state.prospectAssignees = prospectAssignees.assignees;
@@ -137,18 +127,7 @@ export async function refreshAll(user: User) {
     sharedByMeCount: peers.sharedByMeCount ?? 0
   };
   state.caseStudies = caseStudies.caseStudies;
-  state.commissionProducts = commissionProducts.products;
-  state.commissionRules = commissionProducts.rules;
-  state.commissionCanManage = commissionProducts.canManage;
-  state.commissionCanSelectOwner = commissionProducts.canSelectOwner;
-  state.commissionOwners = commissionProducts.owners || commissionRecords.owners || commissionCalculations.owners || [];
-  state.selectedCommissionOwnerId = state.commissionCanSelectOwner
-    ? (commissionRecords.selectedOwnerId || commissionCalculations.selectedOwnerId || state.selectedCommissionOwnerId || "all")
-    : (state.user?.id || "");
-  state.commissionRecords = commissionRecords.records;
-  state.commissionCalculations = commissionCalculations.calculations;
-  state.commissionItems = commissionCalculations.items;
-  state.commissionCanReview = commissionCalculations.canReview;
+  // 批次3：提成状态写入已随提成对账处置删除
   const productsResp = await api<{ products: Product[]; categories: string[] }>("/api/tools/products").catch(() => ({ products: state.products || [], categories: state.productCategories || [] }));
   state.products = productsResp.products;
   state.productCategories = productsResp.categories || [];
@@ -161,7 +140,6 @@ export async function refreshAll(user: User) {
   state.selectedMemoId = state.selectedMemoId || memos.memos[0]?.id || null;
   state.selectedCompetitorId = state.selectedCompetitorId || competitors.competitors[0]?.id || null;
   state.selectedCaseId = state.selectedCaseId || caseStudies.caseStudies[0]?.id || null;
-  state.selectedExamId = state.selectedExamId || exams.exams[0]?.id || null;
   state.selectedDocumentId = state.selectedDocumentId || tradeDocs.documents[0]?.id || null;
   writeDashboardCache(user, summary, todos.todos, customers.customers);
   renderDashboard(summary, todos.todos, customers.customers);
@@ -175,8 +153,7 @@ export async function refreshAll(user: User) {
   renderJobs(jobs.jobs);
   renderTradeDocuments(tradeDocs.documents);
   renderKnowledge(knowledge.assets);
-  renderExams(exams.exams);
-  renderDashboardKnowledgePanels(knowledge.assets, exams.exams);
+  renderDashboardKnowledgePanels(knowledge.assets);
   renderProblems(problems.problems);
   renderMemos();
   renderPlanTasks(planTasks.tasks);
@@ -184,7 +161,6 @@ export async function refreshAll(user: User) {
   renderCompetitors(competitors.competitors);
   renderPeers();
   renderCaseStudies(caseStudies.caseStudies);
-  renderCommission();
   await renderAccounts(user);
   renderOcr(ocr.job);
   renderAiConfig(state.aiConfig);
@@ -1257,7 +1233,8 @@ function openLeadFunnelStage(key: string) {
   activateNavView("leads", renderLeads);
 }
 
-export function renderDashboardKnowledgePanels(assets = state.knowledgeAssets, exams = state.exams) {
+// 批次3：在线考试已处置删除，仪表盘考试面板/短板分析面板渲染一并移除（知识资产面板保留）
+export function renderDashboardKnowledgePanels(assets = state.knowledgeAssets) {
   const assetBody = qs<HTMLElement>("#dashboard-knowledge-panel tbody");
   if (assetBody) {
     assetBody.innerHTML = assets.length ? assets.slice(0, 4).map((asset) => {
@@ -1266,28 +1243,6 @@ export function renderDashboardKnowledgePanels(assets = state.knowledgeAssets, e
       return `<tr><td>${escapeHtml(asset.title)}</td><td>${escapeHtml(asset.category)}</td><td>${badge(statusText, tone)}</td><td>${escapeHtml(ownerName(asset.ownerId))}</td></tr>`;
     }).join("") : `<tr><td colspan="4">暂无资料数据</td></tr>`;
   }
-
-  const examBody = qs<HTMLElement>("#dashboard-exam-panel tbody");
-  if (examBody) {
-    examBody.innerHTML = exams.length ? exams.slice(0, 4).map((exam) => `<tr><td>${escapeHtml(exam.title)}</td><td>${exam.questionCount}</td><td>${exam.passRate}%</td></tr>`).join("") : `<tr><td colspan="3">暂无考试数据</td></tr>`;
-  }
-
-  const gapBody = qs<HTMLElement>("#dashboard-gap-panel tbody");
-  if (!gapBody) return;
-  const grouped = exams.reduce<Record<string, { total: number; count: number }>>((acc, exam) => {
-    acc[exam.category] ||= { total: 0, count: 0 };
-    acc[exam.category].total += exam.passRate;
-    acc[exam.category].count += 1;
-    return acc;
-  }, {});
-  const rows = Object.entries(grouped)
-    .map(([category, item]) => ({ category, passRate: Math.round(item.total / Math.max(item.count, 1)) }))
-    .sort((left, right) => left.passRate - right.passRate);
-  gapBody.innerHTML = rows.length ? rows.slice(0, 4).map((row) => {
-    const action = row.passRate < 70 ? "补考" : row.passRate < 85 ? "复训" : "达标";
-    const tone = row.passRate < 70 ? "red" : row.passRate < 85 ? "amber" : "green";
-    return `<tr><td>${escapeHtml(row.category)}</td><td>${row.passRate}%</td><td>${badge(action, tone)}</td></tr>`;
-  }).join("") : `<tr><td colspan="3">暂无考试类目数据</td></tr>`;
 }
 
 export function ownerName(ownerId: string) {

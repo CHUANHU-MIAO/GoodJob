@@ -232,9 +232,7 @@ export function resolveTopbarSearchView(rawValue: string) {
     ["连接器", "integration-center"],
     ["mcp", "integration-center"],
     ["integration", "integration-center"],
-    ["销售能力训练", "sales-distillation"],
-    ["销售训练", "sales-distillation"],
-    ["业务员蒸馏", "sales-distillation"],
+    // 批次3：销售能力训练/业务员蒸馏导航关键词已随处置删除
     ["ai", "ai-config"],
     ["gpt", "ai-config"],
     ["模型", "ai-config"],
@@ -274,9 +272,7 @@ export function resolveTopbarSearchView(rawValue: string) {
     ["ci", "documents"],
     ["invoice", "documents"],
     ["document", "documents"],
-    ["提成", "commission"],
-    ["对账", "commission"],
-    ["commission", "commission"],
+    // 批次3：提成对账导航关键词已随处置删除
     ["报表", "reports"],
     ["report", "reports"],
     // 批次2: 移除「企业微信」视图导航关键词（企微会话视图已移除；消息推送中心的配置入口在系统设置/集成中心）
@@ -288,8 +284,7 @@ export function resolveTopbarSearchView(rawValue: string) {
     ["inbox", "inbox"],
     ["资料", "knowledge"],
     ["knowledge", "knowledge"],
-    ["考试", "exam"],
-    ["exam", "exam"],
+    // 批次3：考试导航关键词已随处置删除
     ["工具", "tools"],
     ["ocr", "tools"],
     ["竞争", "competitors"],

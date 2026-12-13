@@ -38,15 +38,16 @@
 | ~~13~~ | lead-ads.ts | ~~4~~ | ~~`/api/lead-ads/*`~~ | **批次2移除**：Facebook Lead Ads webhook 路由文件已删除，server.ts 停止注册 |
 | 14 | notify.ts | 3 | `/api/notify/wecom` | 企业微信通知配置与测试（批次2保留：属消息推送中心，非社交运营入口） |
 | ~~15~~ | social.ts | ~~16~~ | ~~`/api/social/*`~~ | **批次2移除**：Meta 社交集成路由文件已删除，server.ts 停止注册 |
-| 16 | commission.ts | 18 | `/api/commission/*` | 提成产品/规则、销售记录（含从 deals 同步）、计算与锁定/复核、导出 |
+| ~~16~~ | commission.ts | ~~18~~ | ~~`/api/commission/*`~~ | **批次3移除**：提成对账路由文件已删除，server.ts 停止注册；对应表留批次 5 |
 | 17 | kb.ts | 15 | `/api/kb/training/*` | 知识库训练：抽取、运行、候选评审/发布/撤销、知识库条目 |
 | 18 | exchange.ts | 8 | `/api/exchange/*` | 对接中心：外部对接端点、出站发送、入站 webhook、消息列表 |
-| 19 | knowledge-exams.ts | 34 | `/api/knowledge/*`、`/api/exams`、`/api/exam-questions`、`/api/exam-attempts/*` | 知识资产治理、词汇表、考试与题库、答题与成绩 |
+| ~~19~~ | knowledge-exams.ts | ~~34~~ | — | **批次3移除**：混合路由文件删除；其中 11 个 `/api/knowledge/*` 知识治理端点逐字迁入新文件 knowledge-governance.ts（挂载路径不变），29 个考试端点随处置删除 |
+| 19a | knowledge-governance.ts | 11 | `/api/knowledge/*` | 知识资产治理、词汇表（批次3 由 knowledge-exams.ts 拆出，端点逐字搬迁） |
 | 20 | trade-documents.ts | 39 | `/api/trade-documents`、`/api/trade-document-imports`、`/api/trade-document-templates|recognition-templates`、`/api/document-assets|defaults`、`/api/quote-history`、`/api/customs-documents/export` | 贸易单据（PI/CI 等）全流程：导入识别、模板、审批、导出 xlsx/PDF、信头/签名/印章资产 |
 | 21 | packaging-plans.ts | 4 | `/api/packaging-plans` | 包装方案 CRUD 与批量删除 |
 | 22 | tools.ts | 29 | `/api/tools/*`（ocr、products、shipments、logs、ai-config） | OCR 批次/任务、产品目录、发货跟踪与 OCR、系统日志、AI 配置 |
 | 23 | organizations.ts | 8 | `/api/organization-identity-conflicts`、`/api/organizations/:id/identity-profile|aliases`、`/api/organization-relations`、`/api/tools/website-opportunities|website-scrape` | 组织强身份/别名/关系、冲突评审、网站机会与抓取 |
-| 24 | agent.ts | 66 | `/api/agent/*` | AI Agent 全家桶（详见第 3 节）：plan/execute/missions/triggers/skills/knowledge/memories/governance/customer-maintenance/sales-*/resources |
+| 24 | agent.ts | 54 | `/api/agent/*` | AI Agent 全家桶（详见第 3 节）：plan/execute/missions/triggers/skills/knowledge/memories/governance/resources；批次3 移除 customer-maintenance/sales-* 组 12 端点 |
 | 25 | orders.ts | 14 | `/api/orders`、`/api/orders/:id/*` | 订单履约：汇总、状态、备注、重算、文件关联、legacy 文件收编 |
 | 26 | files.ts | 34 | `/api/files`、`/api/files/uploads/*`、`/api/share/:token`、`/api/storage/*` | 文件上传（含分片）、派生/版本/回收、分享链接、存储盘与审计 |
 | 27 | lead-finder.ts | 14 | `/api/lead-finder/*` | 搜客：自由搜索、目标解析、launch、lfind 任务、数据源配置/测试、Excel 导入 |
@@ -91,7 +92,7 @@
 | 文件 | 行数 | 角色（证据） |
 |---|---|---|
 | ai-agent.ts | 3412 | 核心：`createAgentPlan`（:2008）、`executeAgentStep`（:2513）、`executeQueuedAgentStep`（:2585）、`advanceAgentMission`（:2642）、`resumeAgentMission`（:3020）、`pauseAgentMission`（:3126）、`cancelAgentMission`（:3144）、`steerAgentMission`（:3174）、`recoverInterruptedAgentSteps`（:3216）、`AgentBackgroundRunner`（:3238）、checkpoint 写入/恢复（:1617-1643/:3334） |
-| routes/agent.ts | 1302 | 66 个 `/api/agent/*` 端点，从 ai-agent/agent-memory/agent-knowledge/agent-triggers/agent-model-governance/agent-skills/sales-distillation/sales-training/outreach-sequences/customer-maintenance/resource-hub 导入（routes/agent.ts:11-37） |
+| routes/agent.ts | ~1175 | 54 个 `/api/agent/*` 端点，从 ai-agent/agent-memory/agent-knowledge/agent-triggers/agent-model-governance/agent-skills/outreach-sequences/resource-hub 导入（批次3 移除 sales-distillation/sales-training/customer-maintenance 导入与端点） |
 | agent-jobs.ts | 417 | 通用持久化任务队列：`AgentJobStatus`（queued/running/…/dead_letter，types.ts:4021）、幂等别名 HMAC（:28-36）、`prospect.orchestrate`/`prospect.provider.fetch` 桥接任务类型（:6-15） |
 | agent-triggers.ts | 196 | `AgentTriggerRunner`（:166）轮询事件；事件类型 `lead_overdue|customer_reply|stalled_deal|next_action_due|health_decline|communication_unread|prospect_completed`（types.ts:136）；规则模式 `notify|internal|approval`（types.ts:137） |
 | agent-skills.ts / agent-knowledge.ts | 273/488 | 单文件（非目录）：技能检索/排序（`rankAgentSkills`/`selectAgentSkills`）与知识信封编译（`compileAgentKnowledgeEnvelope`） |
@@ -163,16 +164,11 @@
 ## 6. 前端视图 ↔ 模块 ↔ API 映射
 
 - 视图声明：`frontend/index.html` 内 `data-view` 属性（约 57 个去重值：dashboard、leads、pipeline、whatsapp、mail-center、exchange、lead-finder、auto-flow、prospect-list、lead-ads、customers、orders、customer-pool、peers、reminders、suppliers、packaging-plans、plan-growth、memos、todo、ai-agent、approval-center、integration-center、maintenance-center、sales-skill-center、commission、reports、shipments、global-map、tools、sales-distillation、knowledge、kb-training、exam、wecom、daily-reports、agent-skills、ai-config、approval-workflows、cases、competitors、database-maintenance、documents、file-center、logs、leaderboard、member-authorization、member-management、organization-structure、permission-audit、profile、products、role-management、settings、theme、ui-access、customer-pool 等）。
-- 有独立模块的视图（frontend/src/modules/*.ts，批次2 后 53 个文件）：agent.ts、ai-engine-settings.ts、auth.ts、commission.ts、customers.ts、customer-detail.ts、deals.ts、exchange.ts、exams.ts、file-center.ts、kb-training.ts、knowledge.ts（批次2 吸收原 wecom.ts 的知识资产辅助函数）、lead-finder.ts、leads.ts、mail-center.ts、orders.ts、outreach.ts、packaging-plans.ts、prospecting.ts、reports.ts、shipments.ts、suppliers.ts、tools.ts、trade-documents.ts、whatsapp.ts、workspace.ts、dashboard.ts 等（批次2移除：social.ts、wecom.ts、lead-ads.ts）
+- 有独立模块的视图（frontend/src/modules/*.ts，批次3 后 50 个文件）：agent.ts、ai-engine-settings.ts、auth.ts、customers.ts、customer-detail.ts、deals.ts、exchange.ts、file-center.ts、kb-training.ts、knowledge.ts（批次2 吸收原 wecom.ts 的知识资产辅助函数）、lead-finder.ts、leads.ts、mail-center.ts、orders.ts、outreach.ts、packaging-plans.ts、prospecting.ts、reports.ts、shipments.ts、suppliers.ts、tools.ts、trade-documents.ts、whatsapp.ts、workspace.ts、dashboard.ts、maintenance-center.ts（批次3 休眠：入口注释隐藏，后端已删）等（批次2 移除：social.ts、wecom.ts、lead-ads.ts；批次3 移除：commission.ts、exams.ts、sales-training.ts、sales-skill-center.ts，新增 database-maintenance-core.ts——原 exams.ts 中被保留模块复用的通用工具逐字迁入）
 - 共享/无独立模块的视图走 `shared.ts` + prototype-api.ts（如 memos、todo、peers、problems、theme、profile）。
 - 顶层特化模块：src/planet.ts、src/prospect-radar.ts、src/customer-map.ts、src/lead-ai-search.ts、src/lead-source-selection.ts、src/mysql-dump-import.ts、src/self-test.ts、src/integrations/（子目录）。
-- **导航降级现状（批次0）**：index.html 中 5 个导航入口已注释隐藏，注释均标"批次0: 导航降级，恢复方式见批次0执行记录"——
-  - whatsapp（即刻沟通）：index.html:26376-26382
-  - lead-ads（表单线索）：index.html:26394-26396
-  - commission（提成对账）：index.html:26436-26438
-  - exam（在线考试）：index.html:26452-26454
-  - wecom（企业微信）：index.html:26455-26457
-  对应的视图代码与后端路由（commission.ts 18 端点、knowledge-exams.ts 34 端点、communication.ts wecom 组）仍完整保留，仅导航不可达。执行记录见 `docs/goodjob-assessment/15-batch0-execution-record-2026-12-13.md`。
+- **导航降级现状（批次0，批次3 部分升级为处置删除）**：批次0 曾注释隐藏 5 个导航入口——whatsapp（即刻沟通）、lead-ads（表单线索）、commission（提成对账）、exam（在线考试）、wecom（企业微信）。批次3 中 commission/exam 导航与视图区块改标"批次3 处置删除"，对应后端路由与前端模块已物理删除；whatsapp/lead-ads/wecom 维持批次0/2 状态（wecom/communication 属批次4 专项）。
+- **批次3 处置**：销售训练/蒸馏/客户守护（后端 3 文件 + routes/agent.ts 12 端点 + 前端 sales-training/sales-skill-center）、提成对账（routes/commission.ts 18 端点 + 前端 commission.ts）、在线考试（knowledge-exams.ts 考试部分 + 前端 exams.ts）已物理删除；maintenance-center（自动维护）与 sales-distillation、sales-skill-center、exam、question-bank、commission 视图区块整块注释（注释标"批次3"）；connector-catalog 移除 odoo 条目。执行记录见 `docs/goodjob-assessment/20-batch3-execution-record.md`。
 - **批次2 后续处置**：index.html 中 lead-ads（表单线索）、wecom（企业微信）、platform-operations（平台运营后台）三个视图区块已整块注释隐藏（注释标"批次2"），对应模块文件 frontend/src/modules/{lead-ads,wecom,social}.ts 与后端 routes/{lead-ads,social}.ts 已物理删除；iam.ts 的 `/api/platform/v1/*` 平台运营端点已移除。执行记录见 `docs/goodjob-assessment/18-batch2-execution-record.md`。
 
 ---
@@ -195,11 +191,9 @@
 | ProspectScheduler | `PROSPECT_SCHEDULER_ENABLED=false` 可关；`PROSPECT_SCHEDULER_POLL_MS`（15s） | 生成获客 run（:6896） |
 | ProspectSuperSearchRunner | `PROSPECT_SUPER_SEARCH_POLL_MS`（5s） | 超搜运行与超时回收（:6912） |
 | OutreachSequenceRunner | `OUTREACH_SEQUENCE_POLL_MS`（5s） | 触达序列步进（:6943） |
-| CustomerMaintenanceRunner | `CUSTOMER_MAINTENANCE_POLL_MS`（30s） | 客户维护巡检（:6962） |
 | ProspectOutreachBatchRunner | `PROSPECT_OUTREACH_BATCH_POLL_MS`（10s） | 发信批次（:7137） |
 | ProspectOutreachPlanRunner | `PROSPECT_OUTREACH_PLAN_POLL_MS` | 发信方案（:7152） |
 | AgentTriggerRunner | `AGENT_TRIGGER_POLL_MS` | 触发器轮询（:7169） |
-| SalesTrainingRunner | `SALES_TRAINING_POLL_MS`（1.2s） | 销售训练（:7185） |
 | InboundMailWatcher | `INBOUND_MAIL_ENABLED/POLL_MS` | 收信监听（:7209） |
 | mailCenterSync | （随 watcher 条件启动） | 邮件中心同步（:7213） |
 
@@ -226,7 +220,7 @@
 | mysql-store.ts | 3 | 仅 server-core、migrate-mysql、测试 |
 
 - `prospect-scorecard.ts` 获客域扇入 7（见 4.2）。
-- 高耦合连带评估点（引自已核验文档 `docs/goodjob-assessment/13-a2-retention-quality-verification.md:164,190`）：销售三件套内部互耦——`customer-maintenance.ts:6` 反向依赖 `sales-distillation.ts`（recordSalesPlaybookUsage）；`agent-knowledge.ts:183` 读 salesDistillations（该文档标注的批次 3 解耦点）；sales-distillation 的引用面含 ai-agent.ts:27、routes/agent.ts:22-26、server-core.ts。
+- 批次3 已处置：销售蒸馏/训练/客户守护（sales-distillation.ts、sales-training.ts、customer-maintenance.ts 及其测试、前端 sales-training/sales-skill-center）与提成对账（routes/commission.ts、前端 commission.ts）、在线考试（exam 部分、前端 exams.ts）全部删除；`agent-knowledge.ts` 的 distillationDocuments 已改为恒空兜底；相关表（exam_* 6 张、commission_* 7 张、sales_distillations、sales_training_runs、customer_maintenance_*）保留待批次 5。维护中心前端（maintenance-center.ts）保留为休眠代码（入口注释隐藏）。执行记录见 `docs/goodjob-assessment/20-batch3-execution-record.md`。
 - 修改 server-core.ts 时注意：88 条相对导入多为带"保持模块加载顺序与拆分前一致"注释的副作用 import（server-core.ts:160-176），顺序不可随意调整。
 
 ---
@@ -251,3 +245,4 @@
 | --- | --- | --- | --- |
 | 2026-12-13 | `fa12919467ceeace719eb3279503c6127c0fd6a2`（批次2） | 路由注册表变化：lead-ads.ts(#13)、social.ts(#15) 标注批次2移除，路由文件 30→28；iam.ts 平台运营端点 `/api/platform/v1/*` 移除；前端视图模块 social/wecom/lead-ads 删除、platform-approvals 移除平台运维层 | 批次2 执行 Agent |
 | 2026-12-13 | `1b81049ec87b55cce05357d1f8b89e3972c1ded7`（缺陷修复批） | Agent 操作契约：注册 `POST /api/lead-finder/excel-imports`（filename+contentBase64，补 task.id 完成证据）；runner 三个 CLI 适配器 spawn 统一走 src/cli-spawn.ts（Windows .mjs 包装，调用关系不变） | 主控 |
+| 2026-12-13 | 本批（批次3，SHA 待主控补登） | 路由注册表：commission.ts(#16)、knowledge-exams.ts(#19) 标注批次3移除，新增 knowledge-governance.ts(#19a, 11 端点)；agent.ts 66→54 端点（移除 customer-maintenance/sales-* 组）；server-core 轮询表移除 CustomerMaintenanceRunner/SalesTrainingRunner；前端模块清单 53→50（移除 commission/exams/sales-training/sales-skill-center，新增 database-maintenance-core.ts）；data-view 视图区块 commission/exam/question-bank/maintenance-center/sales-distillation/sales-skill-center 整块注释（标"批次3"）；agent-api-contracts 移除考试 19 条与提成 11 条契约；Agent 目标域/契约/导航修剪 sales-training、distillation、exam、commission | 批次3 执行 Agent |
