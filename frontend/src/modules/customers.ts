@@ -14,7 +14,6 @@ import {
   refreshContactDock, renderCustomerDrawer, selectCustomerForContact, selectPoolCustomerForContact
 } from "./customer-detail";
 import { openWhatsAppForContact } from "./development-email";
-import { whatsAppEntryAttrs, whatsAppEntryClass } from "./whatsapp";
 import { api, toast } from "./ui";
 import { customerGradeHtml, customerGradeLabel, customerGradeValue, filteredCustomers } from "./leads";
 import { formatDateTime } from "./deals";
@@ -685,6 +684,35 @@ export function normalizeWhatsAppPhone(value: string) {
   if (!digits) return "";
   const phone = `+${digits}`;
   return /^\+[1-9]\d{7,14}$/u.test(phone) ? phone : "";
+}
+
+// 批次4: 以下 WhatsApp 联系方式辅助函数原在 modules/whatsapp.ts（该文件已随 WhatsApp
+// 渠道整体移除而删除，21号评估4.1批准）；它们只依赖 customers.whatsapp 联系方式字段
+// （CRM 数据字段，保留），与已移除的即时通信插件无关，故迁入本模块。
+// 客户号码 → WhatsApp 网页版直链。
+// 刻意不用 wa.me / api.whatsapp.com —— 那两者是 universal 链接，设备上装了 WhatsApp
+// 桌面客户端就会被唤起 App，落到另一个关联设备，而不是使用者已扫码登录的浏览器会话。
+export function whatsAppWebLink(phone: string, text = "") {
+  const digits = (phone || "").replace(/[^0-9]/g, "");
+  if (digits.length < 6) return "";
+  // text 参数让 WhatsApp 打开会话时直接预填消息草稿（官方 send?phone&text= 用法）
+  return text ? `https://web.whatsapp.com/send?phone=${digits}&text=${encodeURIComponent(text)}` : `https://web.whatsapp.com/send?phone=${digits}`;
+}
+
+// WhatsApp 入口统一可用性判定。判定源就是 openWhatsAppForContact() 用的那两个函数，
+// 所以「灰」精确等于「点了必然打不开」——不会出现按钮亮着、点下去才弹错的落差。
+export function whatsAppEntryHref(phone: string) {
+  return whatsAppWebLink(normalizeWhatsAppPhone(phone));
+}
+
+export function whatsAppEntryClass(phone: string, base = "btn") {
+  return `${base} wa-action ${whatsAppEntryHref(phone) ? "is-ready" : "is-empty"}`;
+}
+
+export function whatsAppEntryAttrs(phone: string, emptyTip = "该客户未维护 WhatsApp 号码，补齐国家码手机号后即可直接打开") {
+  return whatsAppEntryHref(phone)
+    ? `title="在网页版 WhatsApp 打开该客户会话"`
+    : `disabled aria-disabled="true" title="${emptyTip}"`;
 }
 
 export async function whatsappPluginRequest<T>(path: string, init: RequestInit = {}): Promise<T> {

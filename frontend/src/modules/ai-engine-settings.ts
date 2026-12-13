@@ -12,7 +12,7 @@ import {
 import { customerContactDetails } from "./customers";
 import { escapeHtml, qs, qsa } from "./shared";
 import { backgroundResearchSourceOverride, developmentEmailSourceOverride, openWhatsAppForContact } from "./development-email";
-import { whatsAppEntryHref } from "./whatsapp";
+import { whatsAppEntryHref } from "./customers"; // 批次4: 辅助函数自 modules/whatsapp.ts 迁入
 import { api, setButtonPending, toast } from "./ui";
 import { openModal } from "../prototype-api";
 import { openCustomerModal } from "./customer-intake";

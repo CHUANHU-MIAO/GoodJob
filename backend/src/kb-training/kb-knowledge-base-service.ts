@@ -199,14 +199,12 @@ export async function deleteKnowledgeBase(options: {
 /**
  * 保存「默认知识库」多选清单。
  *
- * `pushToPlugin` 由路由注入（传输层不进服务层，与 `publishKbCandidates` 同姿态）：
- * 插件必须拿到这份清单 —— 自动回复在插件里跑，没有 CRM 请求上下文，
- * 临场问不了 CRM，只能靠 CRM 主动推。
+ * 批次4: 原 `pushToPlugin` 路由注入通道已随 WhatsApp 插件移除而删除，
+ * 本函数只负责 CRM 侧清单的可见性校验与落库。
  */
 export async function saveEnabledKnowledgeBases(options: {
   actor: KbKnowledgeBaseActor;
   kbIds: string[];
-  pushToPlugin: (kbIds: string[]) => Promise<{ ok: boolean; error?: string }>;
 }): Promise<KbEnabledSaveResult> {
   const repository = getKbTrainingRepository();
   if (!repository) throw new Error("知识库训练模块未初始化（数据库未挂载）");
@@ -223,18 +221,7 @@ export async function saveEnabledKnowledgeBases(options: {
     accepted.push(raw);
   }
   const enabled = await repository.setEnabledKnowledgeBases(options.actor.id, options.actor.teamId, accepted);
-  // 只要有被拒的就**不推插件**：半套清单推过去比不推更危险（用户看到"已保存"、实际清单是错的）。
-  if (rejected.length) {
-    return { enabled, rejected, pluginPushed: false, pluginError: "有知识库被拒绝，未同步到 WhatsApp 插件" };
-  }
-  let pluginPushed = false;
-  let pluginError = "";
-  try {
-    const result = await options.pushToPlugin(enabled);
-    pluginPushed = result.ok;
-    pluginError = result.ok ? "" : String(result.error || "插件返回失败");
-  } catch (error) {
-    pluginError = error instanceof Error ? error.message : "插件不可达";
-  }
-  return { enabled, rejected, pluginPushed, pluginError };
+  // 批次4: WhatsApp 插件已整体移除（21号评估4.1批准），不再向插件推送启用清单；
+  // pluginPushed/pluginError 字段保留以维持响应结构兼容，恒为 false。
+  return { enabled, rejected, pluginPushed: false, pluginError: "批次4: WhatsApp 插件已移除，启用清单仅保存在 CRM 侧" };
 }

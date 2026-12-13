@@ -11,12 +11,12 @@ import { updateTodoChips } from "./dashboard";
 import {
   type WhatsAppConversationInsight, type WhatsAppPluginConversation, customerContactDetails, customerRelatedDeals,
   customerReminderText, customerWonLabel, dealTone, loadCustomerOrders, normalizeWhatsAppPhone, openCustomerReleaseModal,
-  renderCustomerDealProgress, renderCustomerOrders, renderCustomers, whatsappPluginRequest
+  renderCustomerDealProgress, renderCustomerOrders, renderCustomers, whatsAppEntryAttrs, whatsAppEntryClass,
+  whatsAppEntryHref, whatsAppWebLink, whatsappPluginRequest
 } from "./customers";
 import { badge, currentDateTimeText, escapeHtml, money, qs, qsa } from "./shared";
 import { customerContactIcon, openDevelopmentEmail, openWhatsAppForContact, researchButtonIcon } from "./development-email";
 import { launchCustomerContact } from "./ai-engine-settings";
-import { whatsAppEntryAttrs, whatsAppEntryClass, whatsAppEntryHref, whatsAppWebLink } from "./whatsapp";
 import { type OutreachJourneyView, openOutreachCustomerJourney, outreachBadgeTone } from "./outreach";
 import { api, setButtonPending, toast } from "./ui";
 import { customerDocumentName, customerGradeHtml, customerGradeLabel, customerGradeValue } from "./leads";

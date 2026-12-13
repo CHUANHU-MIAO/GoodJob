@@ -151,16 +151,16 @@ assert.equal(verifyAgentMissionOutcome({
   goalSpec: unknownSpec,
   steps: [{ tool: "crm.get_pipeline_snapshot", risk: "read", status: "done", input: {}, result: { customerCount: 9, dealCount: 5, amount: 181000 } }]
 }).complete, false);
-const sendSpec = compileAgentGoalSpec("给当前客户发送一条 Communication 消息");
+const sendSpec = compileAgentGoalSpec("给当前客户发送一条 Communication 消息"); // 批次4: send_whatsapp 工具已移除，改用开发信外发工具验证外发完成判定
 assert.equal(verifyAgentMissionOutcome({
   goal: sendSpec.rawGoal,
   goalSpec: sendSpec,
-  steps: [{ tool: "outreach.send_whatsapp", risk: "external", status: "done", input: {}, result: { accepted: true } }]
+  steps: [{ tool: "outreach.send_development_email", risk: "external", status: "done", input: {}, result: { accepted: true } }]
 }).complete, false);
 assert.equal(verifyAgentMissionOutcome({
   goal: sendSpec.rawGoal,
   goalSpec: sendSpec,
-  steps: [{ tool: "outreach.send_whatsapp", risk: "external", status: "done", input: {}, result: { sent: true, messageId: "wamid.1", activityId: "ca_1" } }]
+  steps: [{ tool: "outreach.send_development_email", risk: "external", status: "done", input: {}, result: { sent: true, messageId: "wamid.1", activityId: "ca_1" } }]
 }).complete, true);
 
 const sequenceSendSpec = compileAgentGoalSpec("给当前客户执行自动触达并发送跟进消息");

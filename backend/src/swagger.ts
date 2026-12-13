@@ -414,8 +414,7 @@ function securityFor(method: HttpMethod, path: string) {
   if (path === "/api/health" || path === "/api/auth/login" || path === "/api/auth/logout") return [];
   if (path === "/api/integrations/oauth/callback/:connectorCode") return [];
   if (path === "/api/integrations/webhooks/:connectorCode/:connectionPublicId") return [];
-  if (path === "/api/wecom/commands/:callbackPublicId") return [];
-  if (path === "/api/whatsapp/webhook/twilio") return [{ twilioSignature: [] }];
+  // 批次4: /api/wecom/commands 与 /api/whatsapp/webhook/twilio 已随通信模块退出移除
   if (method === "get") return [{ bearerAuth: [] }, { cookieAuth: [] }];
   return [{ bearerAuth: [] }, { cookieAuth: [], csrfToken: [] }];
 }
@@ -2852,12 +2851,6 @@ export function createOpenApiDocument(app: Application) {
           name: "X-CSRF-Token",
           description: "Cookie 会话执行写操作时需要；Swagger UI 会从 gj_csrf Cookie 自动附加。"
         },
-        twilioSignature: {
-          type: "apiKey",
-          in: "header",
-          name: "X-Twilio-Signature",
-          description: "Twilio Webhook 签名。"
-        }
       },
       schemas: {
         Error: {

@@ -21,8 +21,7 @@ import {
   nextTodoSortOrder,
   reminderSkipReason,
   runReminderRuleNow,
-  shouldArchiveTodo,
-  synchronizeWhatsAppFollowup
+  shouldArchiveTodo
 } from "../server-core.js";
 
 function collaborationUser(userId: string) {
@@ -819,7 +818,7 @@ export function registerWorkspaceRoutes(app: Express) {
     todo.completedBy = req.user!.id;
     todo.completionResult = body.completionResult || todo.completionResult;
     await store.persist();
-    await synchronizeWhatsAppFollowup(todo, req.user!, "completed");
+    // 批次4: WhatsApp 跟进同步已随通信模块整体退出（synchronizeWhatsAppFollowup 已删除）
     res.json({ todo });
   }));
 
@@ -852,7 +851,6 @@ export function registerWorkspaceRoutes(app: Express) {
     todo.pinState = "";
     if (todo.status === "in_progress" && todo.done) todo.status = "pending";
     await store.persist();
-    await synchronizeWhatsAppFollowup(todo, req.user!, "pending");
     res.json({ todo });
   }));
 
@@ -940,7 +938,6 @@ export function registerWorkspaceRoutes(app: Express) {
       todo.pinState = "";
     }
     await store.persist();
-    if (typeof body.done === "boolean") await synchronizeWhatsAppFollowup(todo, req.user!, body.done ? "completed" : "pending");
     res.json({ todo });
   }));
 

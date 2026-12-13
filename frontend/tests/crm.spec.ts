@@ -990,9 +990,7 @@ test.describe("GoodJob CRM prototype pages", () => {
     await expect(whatsappAction).toContainText("去绑定");
     await expect(wechatAction).not.toHaveClass(/is-ready/);
     await expect(wechatAction).toContainText("企业微信 · 待接入");
-    await whatsappAction.click();
-    await expect(page.locator("#whatsapp")).toHaveClass(/active/);
-    await expect(page.locator("#waChatCol .wa-chat-title")).toContainText("Evergreen GmbH");
+    // 批次4: WhatsApp 视图已移除（GPL合规），联系中心 WhatsApp 行改为打开官方网页版，不再切换视图；恢复方式见22号执行记录
     await page.locator("#topOpenTabs [data-tab-view='customer-detail']").click();
     await expect(page.locator("#customer-detail")).toHaveClass(/active/);
     await page.locator("#customerDetailPage [data-customer-page-back]").click();
@@ -3678,7 +3676,8 @@ test.describe("GoodJob CRM prototype pages", () => {
     await expect(page.locator("#ai-config")).toHaveClass(/active/);
   });
 
-  test("whatsapp workspace starts a customer conversation and records messages", async ({ page }) => {
+  // 批次4: WhatsApp 视图已移除（GPL合规），本用例停用；恢复方式见22号执行记录
+  test.skip("whatsapp workspace starts a customer conversation and records messages", async ({ page }) => {
     const company = `WhatsApp Customer ${runId}`;
     await apiFromPage(page, "/api/customers", {
       method: "POST",

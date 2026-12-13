@@ -14,7 +14,7 @@ import {
   type DevelopmentEmailReadiness, type DevelopmentEmailScenario, type DevelopmentEmailStageInfo,
   type EmailEngineSource, type ResearchEngineSource, type User
 } from "./models";
-import { appendHostThemeParams, markInstantCommunicationReady, normalizeWhatsAppPhone, setInstantCommunicationState } from "./customers";
+import { appendHostThemeParams, markInstantCommunicationReady, normalizeWhatsAppPhone, setInstantCommunicationState, whatsAppWebLink } from "./customers";
 import { prospectRequestId } from "./prospecting";
 import { badge, developmentEmailScenarioDrafts, escapeHtml, qs, qsa, storage } from "./shared";
 import { closeCustomerDrawer, renderCustomerDetailPage } from "./customer-detail";
@@ -22,7 +22,6 @@ import {
   aiEngineSourceHint, awaitAiEngineJob, cliWaitPanelHtml, effectiveEmailSource, effectiveResearchSource,
   engineSourceSelectHtml, ensureAiEngineSettings, startCliWaitTicker, stopCliWaitTicker
 } from "./ai-engine-settings";
-import { whatsAppWebLink } from "./whatsapp";
 import { api, toast } from "./ui";
 import { applyAuthedUser } from "./auth";
 import { closeLeadDrawer } from "./leads";

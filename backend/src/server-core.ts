@@ -6,7 +6,6 @@ import cors from "cors";
 import express, { type NextFunction, type Request, type Response } from "express";
 import rateLimit from "express-rate-limit";
 import helmet from "helmet";
-import httpProxy from "http-proxy";
 import "node:crypto"; // 保持模块加载顺序与拆分前一致
 import { createHash, randomUUID } from "node:crypto";
 import "node:fs/promises"; // 保持模块加载顺序与拆分前一致
@@ -38,7 +37,6 @@ import {
   extractJsonObject
 } from "./ai-model-runtime.js";
 import "./customer-intake-parse.js"; // 保持模块加载顺序与拆分前一致
-import "./whatsapp-followup-sync.js"; // 保持模块加载顺序与拆分前一致
 import "./office-document-text.js"; // 保持模块加载顺序与拆分前一致
 import {
   aiLeadFinderReadiness,
@@ -153,7 +151,6 @@ import {
   setIntegrationControlPlaneService
 } from "./integrations/integration-runtime.js";
 import "./integrations/integration-credential-vault.js"; // 保持模块加载顺序与拆分前一致
-import "./wecom-command-gateway.js"; // 保持模块加载顺序与拆分前一致
 import "./mysql-data-import.js"; // 保持模块加载顺序与拆分前一致
 import "./database-backup.js"; // 保持模块加载顺序与拆分前一致
 import { getStore, setStore, type CrmStore } from "./store.js";
@@ -242,51 +239,12 @@ import type { ReminderSkipReason, ReminderSkipReasonBucket } from "./types.js";
 import "./shipment-ocr.js"; // 保持模块加载顺序与拆分前一致
 import "./exchange-rates.js"; // 保持模块加载顺序与拆分前一致
 import "./auto-updater.js"; // 保持模块加载顺序与拆分前一致
-import "./whatsapp-service.js"; // 保持模块加载顺序与拆分前一致
-import { twilioManager } from "./whatsapp-service.js";
 
 loadLocalEnv();
 
 export const app = express();
 export let activeProspectWorkerService: ProspectWorkerService | null = null;
 let activeIntegrationControlPlane: IntegrationControlPlaneService | null = null;
-const communicationTarget = process.env.COMMUNICATION_API_ORIGIN?.trim() || "http://127.0.0.1:3100";
-const communicationProxy = httpProxy.createProxyServer({
-  target: communicationTarget,
-  changeOrigin: false,
-  ws: true
-});
-communicationProxy.on("error", (error, _request, response) => {
-  console.error(`Communication proxy failed: ${error.message}`);
-  if (response && "writeHead" in response && !response.headersSent) {
-    response.writeHead(502, { "content-type": "application/json; charset=utf-8" });
-  }
-  if (response && "end" in response) response.end(JSON.stringify({ message: "Communication 服务暂不可用" }));
-});
-
-export async function synchronizeWhatsAppFollowup(todo: Todo, user: SessionUser, status: "pending" | "completed"): Promise<void> {
-  const match = todo.triggerKey?.match(/^whatsapp-insight:[^:]+:([^:]+)$/u);
-  if (!match) return;
-  try {
-    const response = await fetch(`${communicationTarget}/api/v1/followups/${encodeURIComponent(match[1])}`, {
-      method: "PATCH",
-      headers: { "content-type": "application/json", authorization: `Bearer ${signToken(user)}` },
-      body: JSON.stringify({ status }),
-      signal: AbortSignal.timeout(5_000)
-    });
-    if (!response.ok && response.status !== 404) {
-      console.error("[communication-followup-sync]", { event: "followup_sync_failed", todoId: todo.id, status, httpStatus: response.status });
-    }
-  } catch (error) {
-    console.error("[communication-followup-sync]", {
-      event: "followup_sync_failed",
-      todoId: todo.id,
-      status,
-      error: error instanceof Error ? error.message : "unknown error"
-    });
-  }
-}
-
 export async function synchronizeProspectQueue() {
   try {
     await activeProspectWorkerService?.synchronize();
@@ -346,10 +304,6 @@ app.use(cors({
     callback(null, originAllowed(origin));
   }
 }));
-app.use("/whatsapp-plugin/api", (req, res) => {
-  req.url = `/api${req.url}`;
-  communicationProxy.web(req, res);
-});
 /**
  * JSON 请求体默认 3MB，但邮件中心要带附件与正文内嵌图：base64 会把体积放大 4/3，
  * 一张 3MB 的手机照片就顶穿 3MB，用户看到的是「请求内容过大」——图片根本发不出去。
@@ -3677,20 +3631,6 @@ function stopOutreachLetterEnrichmentScheduler() {
   outreachLetterEnrichTimer = null;
 }
 
-// ---------------------------------------------------------------------------
-// WhatsApp 绑定模式扩展 (Web扫码 + Twilio API)
-// ---------------------------------------------------------------------------
-
-// 初始化 Twilio (从环境变量读取配置)
-const twilioAccountSid = process.env.TWILIO_ACCOUNT_SID || "";
-const twilioAuthToken = process.env.TWILIO_AUTH_TOKEN || "";
-export const twilioWebhookUrl = process.env.TWILIO_WEBHOOK_URL || "";
-
-if (twilioAccountSid && twilioAuthToken) {
-  twilioManager.initialize(twilioAccountSid, twilioAuthToken, twilioWebhookUrl);
-  console.log("✅ Twilio WhatsApp initialized");
-}
-
 export function dealProductSummary(items: Array<{ product: string }>) {
   const names = [...new Set(items.map((item) => item.product.trim()).filter(Boolean))];
   if (names.length <= 2) return names.join("、").slice(0, 200);
@@ -3806,46 +3746,6 @@ async function buildAgentDevelopmentEmail(actor: { id: string }, input: Record<s
       engine: config?.enabled && config.apiKey ? (config.name || config.model) : "安全模板"
     }
   };
-}
-
-async function communicationRequest<T>(session: SessionUser, path: string, init: RequestInit = {}): Promise<T> {
-  const port = Number(process.env.WHATSAPP_PLUGIN_PORT || 3100);
-  const configuredBaseUrl = String(process.env.WHATSAPP_PLUGIN_INTERNAL_URL || "").trim();
-  const baseUrl = configuredBaseUrl || `http://127.0.0.1:${port}`;
-  let internalUrl: URL;
-  try {
-    internalUrl = new URL(baseUrl);
-  } catch {
-    throw new Error("Communication 内部服务地址格式不正确");
-  }
-  if (!["http:", "https:"].includes(internalUrl.protocol)
-    || internalUrl.username
-    || internalUrl.password
-    || internalUrl.search
-    || internalUrl.hash) {
-    throw new Error("Communication 内部服务地址必须是不含凭据、查询参数和片段的 HTTP(S) URL");
-  }
-  const response = await fetch(new URL(`/api/v1${path}`, `${internalUrl.toString().replace(/\/+$/u, "")}/`), {
-    ...init,
-    headers: {
-      authorization: `Bearer ${signToken(session)}`,
-      ...(init.body ? { "content-type": "application/json" } : {}),
-      ...(init.headers || {})
-    },
-    signal: AbortSignal.timeout(30_000)
-  });
-  const text = await response.text();
-  let payload: unknown = null;
-  try { payload = text ? JSON.parse(text) : null; } catch { payload = text; }
-  if (!response.ok) {
-    const message = typeof payload === "object" && payload && "error" in payload
-      ? String((payload as { error?: unknown }).error || "")
-      : typeof payload === "object" && payload && "message" in payload
-        ? String((payload as { message?: unknown }).message || "")
-        : String(payload || `HTTP ${response.status}`);
-    throw new Error(`Communication 发送失败：${message}`);
-  }
-  return payload as T;
 }
 
 export async function startAgentProspectSearch(
@@ -4308,27 +4208,8 @@ async function agentOutreachSequenceStopReason(sequence: OutreachSequence) {
     && /(客户回复|收到回复|客户来信|inbound|replied|退订|退信|拒绝)/iu.test(item.content))) {
     return "CRM 已记录客户回复或拒绝信号";
   }
-  if (sequence.channel !== "communication" || !customer) return "";
-  try {
-    const { session } = agentSessionUser({ id: sequence.ownerId });
-    type Account = { id: string; status: string };
-    type Conversation = { id: string; accountId: string; contactPhone: string };
-    type Message = { direction: "inbound" | "outbound"; occurredAt: string; createdAt: string };
-    const accounts = await communicationRequest<Account[]>(session, "/accounts");
-    const connected = accounts.filter((item) => item.status === "connected" && (!sequence.accountId || item.id === sequence.accountId));
-    const phone = (customer.whatsapp || "").replace(/[\s()-]/g, "");
-    for (const account of connected) {
-      const conversations = await communicationRequest<Conversation[]>(session, `/conversations?accountId=${encodeURIComponent(account.id)}`);
-      const conversation = conversations.find((item) => item.contactPhone.replace(/[\s()-]/g, "") === phone);
-      if (!conversation) continue;
-      const messages = await communicationRequest<Message[]>(session, `/conversations/${encodeURIComponent(conversation.id)}/messages`);
-      if (messages.some((item) => item.direction === "inbound" && new Date(item.occurredAt || item.createdAt).getTime() > since)) {
-        return "Communication 已收到客户回复";
-      }
-    }
-  } catch {
-    // 通讯服务暂不可用时不误判回复，发送阶段仍会做连接校验。
-  }
+  // 批次4: Communication 渠道未读回复探测已随通信模块整体退出（原 communicationRequest 链路已删除）；
+  // 序列渠道收敛为 email，由上方 CRM 活动记录判定承担回复停止信号。
   return "";
 }
 
@@ -4586,62 +4467,6 @@ export const agentExecutionRuntime: AgentExecutionRuntime = {
     await getStore().persist();
     return { sent: true, replayed: dispatch.replayed, messageId: dispatch.log.messageId, activityId, to: outreachEligibility.recipient, subject: draft.subject, sentAt, followUpCreated: true, uiAction: { type: "open_development_email", entityType: draft.entityType, entityId: draft.entityId } };
   },
-  async sendWhatsApp(actor, input, executionId) {
-    const { session } = agentSessionUser(actor);
-    const customerId = agentInputText(input, "customerId");
-    const customer = getStore().customers.find((item) => item.id === customerId && canSeeOwner(session, item.ownerId, item.teamId));
-    if (!customer || !hasIamPermission(session, "communication.send")) throw new Error("客户不存在，或当前账号没有发送客户消息的权限");
-    const phone = (customer.whatsapp || "").replace(/[\s()-]/g, "");
-    if (!/^\+[1-9]\d{6,14}$/u.test(phone)) throw new Error("客户没有有效的 WhatsApp 国际号码");
-    const marker = `[Agent:${executionId}]`;
-    const replayedActivity = getStore().customerActivities.find((item) =>
-      item.customerId === customer.id && item.content.includes(marker)
-    );
-    if (replayedActivity) {
-      return {
-        sent: true,
-        replayed: true,
-        activityId: replayedActivity.id,
-        phone,
-        uiAction: { type: "open_communication", customerId: customer.id }
-      };
-    }
-    await getStore().reloadProspectQualificationTeam?.(actor.teamId);
-    assertCrmOutreachEligible(getStore(), {
-      target: { entityType: "customer", entity: customer },
-      actorId: actor.id,
-      channel: "whatsapp",
-      recipient: phone
-    });
-    let body = agentInputText(input, "body");
-    if (!body) {
-      const profile = companyProfileForTeam(actor.teamId);
-      body = `Hello ${customer.contact || "there"}, this is ${session.name} from ${profile.companyName || "our company"}. I would like to follow up regarding potential cooperation with ${customer.company}.`;
-    }
-    if (body.length > 4_000) throw new Error("Communication 消息不能超过 4000 字符");
-    type Account = { id: string; status: string; name: string };
-    type Contact = { id: string; accountId: string; phone: string };
-    type Conversation = { id: string; accountId: string };
-    type Message = { id: string; status: string; createdAt: string };
-    const accounts = await communicationRequest<Account[]>(session, "/accounts");
-    const requestedAccountId = agentInputText(input, "accountId");
-    const account = accounts.find((item) => item.status === "connected" && (!requestedAccountId || item.id === requestedAccountId));
-    if (!account) throw new Error("当前账号没有已连接的 Communication 发送账号，请先扫码或配置 Meta 账号");
-    const contacts = await communicationRequest<Contact[]>(session, `/contacts?accountId=${encodeURIComponent(account.id)}`);
-    let contact = contacts.find((item) => item.phone.replace(/[\s()-]/g, "") === phone);
-    if (!contact) {
-      contact = await communicationRequest<Contact>(session, "/contacts", { method: "POST", body: JSON.stringify({ accountId: account.id, displayName: customer.contact || customer.company, phone, createCrmContact: false }) });
-    }
-    const conversation = await communicationRequest<Conversation>(session, `/contacts/${encodeURIComponent(contact.id)}/conversation`, { method: "POST" });
-    const message = await communicationRequest<Message>(session, `/conversations/${encodeURIComponent(conversation.id)}/messages`, { method: "POST", body: JSON.stringify({ accountId: account.id, clientMessageId: executionId, body }) });
-    let activity = getStore().customerActivities.find((item) => item.customerId === customer.id && item.content.includes(marker));
-    if (!activity) {
-      activity = { id: `ca_agent_${randomUUID()}`, customerId: customer.id, type: "whatsapp", content: `Communication 已由 AI Agent 后台发送：${body.slice(0, 500)} ${marker}`, operatorId: actor.id, nextReminder: agentInputText(input, "nextReminder"), createdAt: new Date().toISOString() };
-      getStore().customerActivities.unshift(activity);
-      await getStore().persist();
-    }
-    return { sent: true, accountId: account.id, accountName: account.name, conversationId: conversation.id, messageId: message.id, activityId: activity.id, status: message.status, phone, uiAction: { type: "open_communication", customerId: customer.id } };
-  },
   async startProspectSearch(actor, input, executionId) {
     return await startAgentProspectSearch(actor, input, executionId);
   },
@@ -4724,42 +4549,6 @@ export const agentExecutionRuntime: AgentExecutionRuntime = {
       uiAction: { type: "open_research", entityType, entityId }
     };
   },
-  async getCommunicationInbox(actor, input) {
-    const { session } = agentSessionUser(actor);
-    type Account = { id: string; status: string; name: string };
-    type Conversation = { id: string; accountId: string; contactName: string; contactPhone: string; unreadCount: number; lastMessage: string | null; lastMessageAt: string | null };
-    const limit = Math.max(1, Math.min(50, Number(input.limit || 20)));
-    const accounts = (await communicationRequest<Account[]>(session, "/accounts")).filter((item) => item.status === "connected");
-    const rows: Array<Record<string, unknown>> = [];
-    for (const account of accounts) {
-      const conversations = await communicationRequest<Conversation[]>(session, `/conversations?accountId=${encodeURIComponent(account.id)}`);
-      for (const conversation of conversations.filter((item) => item.unreadCount > 0)) {
-        const phone = conversation.contactPhone.replace(/[\s()-]/g, "");
-        const customer = getStore().customers.find((item) => item.ownerId === actor.id && (item.whatsapp || "").replace(/[\s()-]/g, "") === phone);
-        rows.push({
-          accountId: account.id,
-          accountName: account.name,
-          conversationId: conversation.id,
-          contactName: conversation.contactName,
-          phone,
-          unreadCount: conversation.unreadCount,
-          lastMessage: conversation.lastMessage || "",
-          lastMessageAt: conversation.lastMessageAt || "",
-          customerId: customer?.id || "",
-          customerCompany: customer?.company || "未关联 CRM 客户",
-          uiAction: customer ? { type: "open_communication", customerId: customer.id } : undefined
-        });
-      }
-    }
-    rows.sort((left, right) => String(right.lastMessageAt).localeCompare(String(left.lastMessageAt)));
-    const conversations = rows.slice(0, limit);
-    return {
-      count: conversations.length,
-      totalUnread: conversations.reduce((sum, item) => sum + Number(item.unreadCount || 0), 0),
-      connectedAccountCount: accounts.length,
-      conversations
-    };
-  }
 };
 
 export let activeAgentBackgroundRunner: AgentBackgroundRunner | null = null;
@@ -6796,9 +6585,9 @@ export async function startServer() {
       const input = sequence.channel === "email"
         ? { entityType: sequence.entityType, entityId: sequence.entityId, subject: step.subject, body: step.body, nextFollowAt: sequence.steps.find((item) => item.status === "pending" && item.index > step.index)?.scheduledAt || "" }
         : { customerId: sequence.entityId, body: step.body, accountId: sequence.accountId, nextReminder: sequence.steps.find((item) => item.status === "pending" && item.index > step.index)?.scheduledAt || "" };
-      const result = sequence.channel === "email"
-        ? await agentExecutionRuntime.sendDevelopmentEmail!(owner, input, executionId)
-        : await agentExecutionRuntime.sendWhatsApp!(owner, input, executionId);
+      // 批次4: Communication 渠道已随通信模块整体退出（21号评估4.3批准），触达序列仅支持 email 渠道
+      if (sequence.channel !== "email") throw new Error("Communication 渠道已随批次4通信模块整体退出，仅支持邮件序列");
+      const result = await agentExecutionRuntime.sendDevelopmentEmail!(owner, input, executionId);
       if (typeof result.accountId === "string" && result.accountId) sequence.accountId = result.accountId;
       return result;
     },
@@ -7055,20 +6844,6 @@ export async function startServer() {
   const frontendDist = process.env.FRONTEND_DIST
     || path.resolve(process.cwd(), "../frontend/dist")
     || path.resolve(process.cwd(), "frontend/dist");
-  const communicationFrontendDist = process.env.COMMUNICATION_FRONTEND_DIST?.trim();
-  if (communicationFrontendDist && existsSync(communicationFrontendDist)) {
-    app.use("/whatsapp-plugin", express.static(communicationFrontendDist, {
-      index: false,
-      maxAge: "7d",
-      setHeaders: (res, filePath) => {
-        if (filePath.endsWith(".html")) res.setHeader("Cache-Control", "no-store");
-      }
-    }));
-    app.get("/whatsapp-plugin/*", (_req, res) => {
-      res.sendFile(path.resolve(communicationFrontendDist, "index.html"));
-    });
-    console.log(`GoodJob CRM serving Communication frontend from ${communicationFrontendDist}`);
-  }
   if (existsSync(frontendDist)) {
     app.use(express.static(frontendDist, {
       index: false,
@@ -7093,9 +6868,6 @@ export async function startServer() {
     console.log(`GoodJob CRM API listening on http://${host}:${port}`);
   });
   httpServer.on("upgrade", (request, socket, head) => {
-    if (!request.url?.startsWith("/whatsapp-plugin/socket.io")) return;
-    request.url = request.url.replace(/^\/whatsapp-plugin\/socket\.io/u, "/socket.io");
-    communicationProxy.ws(request, socket, head);
   });
   scheduleMidnightTodoArchive();
   startReminderRuleScheduler();

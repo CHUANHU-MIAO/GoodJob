@@ -125,19 +125,9 @@ async function callPluginTrainingLibrary(
 // "库里有什么就全用"——这一层就是「多不伤、扁平的多才伤」的落地。
 // ---------------------------------------------------------------------------
 
-/** 把启用清单推给插件。插件是运行端：自动回复在它内部跑，没有 CRM 请求上下文，只能由 CRM 主动推。 */
-async function pushKbEnabledToPlugin(actor: SessionUser, kbIds: string[]): Promise<{ ok: boolean; error?: string }> {
-  const response = await callPluginTrainingLibrary(actor, "/api/v1/training/kb-subscriptions", {
-    method: "PUT",
-    body: { kbIds }
-  });
-  if (response.ok) return { ok: true };
-  return {
-    ok: false,
-    error: String(response.data.message || response.data.error || `插件返回 HTTP ${response.status}`)
-  };
-}
-
+// 批次4: pushKbEnabledToPlugin 已删除 —— WhatsApp 插件（21号评估4.1批准整体移除）不再接收启用清单推送。
+// callPluginTrainingLibrary 仍被候选发布/撤回/试问通道引用，属批次4后遗留的运行期死通道（插件不存在时请求会失败），
+// 待批次5衔接评估是否随 kb-training 语料发布链一并收敛。
 export function registerKbRoutes(app: Express) {
   /**
    * 资料正文抽取（PDF / DOCX / 文本）——训练入口的第一步。
@@ -206,23 +196,9 @@ export function registerKbRoutes(app: Express) {
       deps: { assets, aiConfig: kbAiConfigFor(req.user!) }
     });
     await linkKnowledgeBaseToRun(knowledgeBase.id, run.id, actor.teamId, actor.id);
-    // ⚠️ 新建库会**自动把这个库勾进创建者的启用清单**（见 createKnowledgeBase），
-    //    而清单的唯一权威在 CRM、执行在插件 —— 所以清单一变就必须推，否则会出现
-    //    「面板上勾着这个库、运行端却按旧清单出稿」：用户看不见，也没有任何东西会触发下一次同步。
-    //    老用户会因此从「从未配置（自有语料全用）」切成「严格按清单」，但清单里本来就是他自己的全部库，
-    //    对自己的语料覆盖范围完全一致；真正被排除的只有"他本来就没启用过的那些库"。
-    //    指定了已有 kbId 时不推：那种情况下清单没变。
-    let knowledgeBaseSync: { ok: boolean; error?: string } = { ok: true };
-    if (!String(body.kbId ?? "").trim()) {
-      const enabledIds = await repository.listEnabledKnowledgeBaseIds(actor.id);
-      knowledgeBaseSync = await pushKbEnabledToPlugin(req.user!, enabledIds).catch((error: unknown) => ({
-        ok: false,
-        error: error instanceof Error ? error.message : "插件不可达"
-      }));
-      if (!knowledgeBaseSync.ok) {
-        console.warn(`[kb] 启用清单同步失败（知识库 ${knowledgeBase.id}）：${knowledgeBaseSync.error}`);
-      }
-    }
+    // 批次4: 新建库后原「启用清单推给插件」通道已随 WhatsApp 插件移除删除（21号评估4.1批准）；
+    // knowledgeBaseSync 字段保留以维持响应结构兼容。
+    const knowledgeBaseSync: { ok: boolean; error?: string } = { ok: true };
     res.status(201).json({ run, knowledgeBase, knowledgeBaseSync });
   }));
 
@@ -439,13 +415,8 @@ export function registerKbRoutes(app: Express) {
       kbIds: z.array(z.string().trim().min(1).max(64)).max(200)
     }).parse(req.body || {});
     const actor = { id: req.user!.id, teamId: req.user!.teamId };
-    const result = await saveEnabledKnowledgeBases({
-      actor,
-      kbIds: body.kbIds,
-      pushToPlugin: (kbIds) => pushKbEnabledToPlugin(req.user!, kbIds)
-    });
-    // 插件没推成功**照样返回 200 + 明确标记**：清单在 CRM 侧已经存下了，
-    // 谎报 500 会让用户以为没保存而反复重试。但 `pluginPushed=false` 必须让界面能看见。
+    const result = await saveEnabledKnowledgeBases({ actor, kbIds: body.kbIds });
+    // 批次4: 插件已移除，pluginPushed 恒为 false；清单在 CRM 侧已经存下，照样返回 200。
     res.json(result);
   }));
 

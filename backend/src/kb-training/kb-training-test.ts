@@ -808,25 +808,21 @@ function renameOrShareKnowledgeBaseForTest(userId: string, id: string, patch: { 
   const publicOther = await repository.createKnowledgeBase({ teamId: "t1", ownerId: "u2", name: "别人公开的", visibility: "team", runId: "" });
   const privateOther = await repository.createKnowledgeBase({ teamId: "t1", ownerId: "u3", name: "别人私用的", visibility: "owner", runId: "" });
 
-  let pushed: string[] | null = null;
+  // 批次4: 插件推送通道已移除，只验证 CRM 侧可见性与落库
   const rejectedRun = await saveEnabledKnowledgeBases({
     actor: { id: "u1", teamId: "t1" },
-    kbIds: [mine.id, publicOther.id, privateOther.id],
-    pushToPlugin: async (kbIds) => { pushed = kbIds; return { ok: true }; }
+    kbIds: [mine.id, publicOther.id, privateOther.id]
   });
-  assert.equal(rejectedRun.pluginPushed, false, "有被拒的知识库时不能推插件：半套清单推过去比不推更危险");
-  assert.equal(pushed, null, "被拒时不应该调用传输层");
+  assert.equal(rejectedRun.pluginPushed, false, "批次4后不再推插件");
   assert.equal(rejectedRun.rejected.length, 1);
   assert.equal(rejectedRun.rejected[0].id, privateOther.id, "别人的私用库必须被拒绝，不能静默过滤");
   assert.ok(rejectedRun.rejected[0].reason.includes("没有公开给你") || rejectedRun.rejected[0].reason.includes("不存在"));
 
   const okRun = await saveEnabledKnowledgeBases({
     actor: { id: "u1", teamId: "t1" },
-    kbIds: [mine.id, publicOther.id],
-    pushToPlugin: async (kbIds) => { pushed = kbIds; return { ok: true }; }
+    kbIds: [mine.id, publicOther.id]
   });
-  assert.equal(okRun.pluginPushed, true);
-  assert.deepEqual([...(pushed as unknown as string[])].sort(), [mine.id, publicOther.id].sort());
+  assert.equal(okRun.pluginPushed, false, "批次4后插件已移除，pluginPushed 恒为 false");
   assert.deepEqual((await repository.listEnabledKnowledgeBaseIds("u1")).sort(), [mine.id, publicOther.id].sort(), "清单必须落库");
 }
 
@@ -835,14 +831,12 @@ function renameOrShareKnowledgeBaseForTest(userId: string, id: string, patch: { 
   const { repository } = createFakeRepository();
   setKbTrainingRepository(repository);
   const mine = await repository.createKnowledgeBase({ teamId: "t1", ownerId: "u1", name: "我的", visibility: "owner", runId: "" });
+  // 批次4: 原「插件不可达如实回报」用例随插件移除删除；改为验证保存仍然落库成功
   const result = await saveEnabledKnowledgeBases({
     actor: { id: "u1", teamId: "t1" },
-    kbIds: [mine.id],
-    pushToPlugin: async () => { throw new Error("connect ECONNREFUSED 127.0.0.1:3100"); }
+    kbIds: [mine.id]
   });
   assert.equal(result.pluginPushed, false);
-  assert.ok(result.pluginError.includes("ECONNREFUSED"), "插件没起来要让用户看见原因，不能静默当成功");
-  // 但 CRM 侧清单已经存下了 —— 恢复插件后不需要用户重新勾一遍。
   assert.deepEqual(await repository.listEnabledKnowledgeBaseIds("u1"), [mine.id]);
 }
 
@@ -853,11 +847,10 @@ function renameOrShareKnowledgeBaseForTest(userId: string, id: string, patch: { 
   await repository.createKnowledgeBase({ teamId: "t1", ownerId: "u1", name: "我的", visibility: "owner", runId: "" });
   const result = await saveEnabledKnowledgeBases({
     actor: { id: "u1", teamId: "t1" },
-    kbIds: [],
-    pushToPlugin: async () => ({ ok: true })
+    kbIds: []
   });
   assert.deepEqual(result.enabled, []);
-  assert.equal(result.pluginPushed, true, "零启用是合法选择，要照实推给插件（否则插件无法区分未配置与零启用）");
+  assert.equal(result.pluginPushed, false, "批次4后插件已移除，零启用照常保存");
 }
 
 // --- 20. 删除知识库：先让插件下线，再删库 -----------------------------------

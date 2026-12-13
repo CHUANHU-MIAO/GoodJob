@@ -28,16 +28,15 @@ else
     --env PUPPETEER_SKIP_DOWNLOAD=1 \
     --env PUPPETEER_SKIP_CHROMIUM_DOWNLOAD=1 \
     node:22-bookworm-slim \
-    sh -ec 'npm ci --no-audit --no-fund && npm --prefix whatsapp-plugin ci --no-audit --no-fund && npm run build'
+    sh -ec 'npm ci --no-audit --no-fund && npm run build'
 fi
 
 for required in \
   backend/dist/server.js \
   backend/dist/migrate-mysql.js \
   backend/resources/document-templates/proforma-invoice-variable-base.xlsx \
-  frontend/dist/index.html \
-  whatsapp-plugin/dist/index.html \
-  whatsapp-plugin/dist-server/server/index.js; do
+  frontend/dist/index.html; do
+
   [[ -f "$PACKAGE_ROOT/$required" ]] || die "构建完成但缺少：$required"
 done
 

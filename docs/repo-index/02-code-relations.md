@@ -13,8 +13,8 @@
 
 ### 1.1 注册机制
 
-- 入口 `backend/src/server.ts`（共 122 行）：从 `server-core.js` 导入 `app` 与 `startServer`，按固定顺序调用 30 个 `register*Routes(app)`，随后 `registerSwagger(app)`，最后挂全局错误处理中间件（server.ts:77-110，特殊处理 `MysqlDataImportError`、`EngineUnavailableError`、`ZodError`、413/400）。注册顺序决定匹配顺序，server.ts:7 注释明确警告勿随意调整。
-- 全局中间件与闸门在 `server-core.ts`：helmet（:335）、CORS（:346）、`/whatsapp-plugin/api` → `communicationProxy.web` 反代（:352-355）、`/api` 限流 `apiLimiter`（:402）、`/api/integrations` → `integrationHttpRouter`（:413，来自 `backend/src/integrations/integration-http-routes.ts`）、以及按路径前缀批量挂 `requireAuth` + IAM 权限闸（server-core.ts:490-544：customers/leads/deals/suppliers、ai-background-research、daily-reports、reports、dashboard、problems 等 15 组前缀）。
+- 入口 `backend/src/server.ts`（共 122 行）：从 `server-core.js` 导入 `app` 与 `startServer`，按固定顺序调用 29 个 `register*Routes(app)`（批次4 移除 registerCommunicationRoutes），随后 `registerSwagger(app)`，最后挂全局错误处理中间件（server.ts:77-110，特殊处理 `MysqlDataImportError`、`EngineUnavailableError`、`ZodError`、413/400）。注册顺序决定匹配顺序，server.ts:7 注释明确警告勿随意调整。
+- 全局中间件与闸门在 `server-core.ts`：helmet（:335）、CORS（:346）、（批次4: `/whatsapp-plugin/api` → communicationProxy 反代已随通信模块退出删除）、`/api` 限流 `apiLimiter`（:402）、`/api/integrations` → `integrationHttpRouter`（:413，来自 `backend/src/integrations/integration-http-routes.ts`）、以及按路径前缀批量挂 `requireAuth` + IAM 权限闸（server-core.ts:490-544：customers/leads/deals/suppliers、ai-background-research、daily-reports、reports、dashboard、problems 等 15 组前缀）。
 - 所有路由 handler 均为 `app.get/post/put/patch/delete` 直挂（无 Express Router 子挂载，除 integrations），共享 `asyncRoute` 包装（server-core.ts:654）。
 
 ### 1.2 路由文件清单（批次2 后 28 个文件，按注册顺序；原文 30 个文件、约 704 个端点）
@@ -23,7 +23,7 @@
 
 | # | 文件（routes/） | 端点数 | 前缀 | 职责 |
 |---|---|---|---|---|
-| 1 | communication.ts | 27 | `/api/whatsapp/*`、`/api/wecom/*`、`/api/wecom-command/*` | 即刻沟通（WhatsApp Twilio/扫码绑定、消息、跟进同步）与企业微信回调/指令绑定 |
+| ~~1~~ | ~~communication.ts~~ | ~~27~~ | ~~`/api/whatsapp/*`、`/api/wecom/*`、`/api/wecom-command/*`~~ | **批次4 已删除**（28 端点，21号评估4.3批准整体退出；即刻沟通与企业微信回调/指令绑定随模块退出） |
 | 2 | prospect-list.ts | 30 | `/api/prospect-list/*` | 搜客清单：候选详情、资格评估（ICP/渠道/可联性）、身份引导、网站探测、触点与回信、开发信发送 |
 | 3 | system.ts | 27 | `/api/health`、`/api/system-settings`、`/api/system/database-*`、`/api/admin/updates/*`、`/api/company-profile`、`/api/exchange-rates/today` | 健康检查、系统设置、数据库备份/导入/维护、在线升级镜像 |
 | 4 | mail.ts | 38 | `/api/mail-center/*`、`/api/outbound-emails`、`/api/sender-mailboxes`、`/api/email/track/*`、`/api/development-email/*`、`/api/profile/*` | 邮件中心（多账户收发/同步）、开发信起草与发送、发件邮箱池、打开/点击追踪、个人邮箱绑定 |
@@ -58,7 +58,7 @@
 另挂载（非 routes/*.ts）：
 - `integration-http-routes.ts`（backend/src/integrations/）→ `app.use("/api/integrations", integrationHttpRouter)`（server-core.ts:413），内部约 31 个端点（catalog/connections/oauth/webhooks/tools/approvals/calls/usage）。
 - Swagger：`registerSwagger(app)`（server.ts:75）。
-- `/whatsapp-plugin/*` 由 server-core.ts:352 反代到通信插件服务。
+- 批次4: `/whatsapp-plugin/*` 反代（原 server-core.ts:349-353）与 socket.io ws 反代已随通信模块整体退出删除。
 
 ---
 
@@ -133,7 +133,7 @@
 ### 4.3 只读 vs 对外写（客观区分）
 
 - 只读/内部写：provider 抓取、网站探测、身份引导、contact enrichment、ICP 评估——只写本系统 store（websiteOpportunities、prospect* 集合）。
-- **对外写**：① 开发信/批次发信链路 `dispatchOutboundEmail`（server-core.ts:1216）→ 真实 SMTP；② WhatsApp/企业微信消息发送（routes/communication.ts）；③ ~~Meta 表单回填 `social.ts`~~（批次2移除）；④ `sendProspectBatchEmail`（server-core.ts:1425）。发信受发件邮箱池轮换与单邮箱日限额保护（server-core.ts:6978-7029）。
+- **对外写**：① 开发信/批次发信链路 `dispatchOutboundEmail`（server-core.ts:1216）→ 真实 SMTP；② ~~WhatsApp/企业微信消息发送（routes/communication.ts）~~（批次4移除）；③ ~~Meta 表单回填 `social.ts`~~（批次2移除）；④ `sendProspectBatchEmail`（server-core.ts:1425）。发信受发件邮箱池轮换与单邮箱日限额保护（server-core.ts:6978-7029）。
 
 ---
 
@@ -164,10 +164,10 @@
 ## 6. 前端视图 ↔ 模块 ↔ API 映射
 
 - 视图声明：`frontend/index.html` 内 `data-view` 属性（约 57 个去重值：dashboard、leads、pipeline、whatsapp、mail-center、exchange、lead-finder、auto-flow、prospect-list、lead-ads、customers、orders、customer-pool、peers、reminders、suppliers、packaging-plans、plan-growth、memos、todo、ai-agent、approval-center、integration-center、maintenance-center、sales-skill-center、commission、reports、shipments、global-map、tools、sales-distillation、knowledge、kb-training、exam、wecom、daily-reports、agent-skills、ai-config、approval-workflows、cases、competitors、database-maintenance、documents、file-center、logs、leaderboard、member-authorization、member-management、organization-structure、permission-audit、profile、products、role-management、settings、theme、ui-access、customer-pool 等）。
-- 有独立模块的视图（frontend/src/modules/*.ts，批次3 后 50 个文件）：agent.ts、ai-engine-settings.ts、auth.ts、customers.ts、customer-detail.ts、deals.ts、exchange.ts、file-center.ts、kb-training.ts、knowledge.ts（批次2 吸收原 wecom.ts 的知识资产辅助函数）、lead-finder.ts、leads.ts、mail-center.ts、orders.ts、outreach.ts、packaging-plans.ts、prospecting.ts、reports.ts、shipments.ts、suppliers.ts、tools.ts、trade-documents.ts、whatsapp.ts、workspace.ts、dashboard.ts、maintenance-center.ts（批次3 休眠：入口注释隐藏，后端已删）等（批次2 移除：social.ts、wecom.ts、lead-ads.ts；批次3 移除：commission.ts、exams.ts、sales-training.ts、sales-skill-center.ts，新增 database-maintenance-core.ts——原 exams.ts 中被保留模块复用的通用工具逐字迁入）
+- 有独立模块的视图（frontend/src/modules/*.ts，批次3 后 50 个文件）：agent.ts、ai-engine-settings.ts、auth.ts、customers.ts、customer-detail.ts、deals.ts、exchange.ts、file-center.ts、kb-training.ts、knowledge.ts（批次2 吸收原 wecom.ts 的知识资产辅助函数）、lead-finder.ts、leads.ts、mail-center.ts、orders.ts、outreach.ts、packaging-plans.ts、prospecting.ts、reports.ts、shipments.ts、suppliers.ts、tools.ts、trade-documents.ts、workspace.ts、dashboard.ts、maintenance-center.ts（批次3 休眠：入口注释隐藏，后端已删）等（批次2 移除：social.ts、wecom.ts、lead-ads.ts；批次3 移除：commission.ts、exams.ts、sales-training.ts、sales-skill-center.ts，新增 database-maintenance-core.ts；批次4 移除 whatsapp.ts，其 WhatsApp 联系方式辅助函数 whatAppEntry*/whatsAppWebLink 迁入 customers.ts）
 - 共享/无独立模块的视图走 `shared.ts` + prototype-api.ts（如 memos、todo、peers、problems、theme、profile）。
 - 顶层特化模块：src/planet.ts、src/prospect-radar.ts、src/customer-map.ts、src/lead-ai-search.ts、src/lead-source-selection.ts、src/mysql-dump-import.ts、src/self-test.ts、src/integrations/（子目录）。
-- **导航降级现状（批次0，批次3 部分升级为处置删除）**：批次0 曾注释隐藏 5 个导航入口——whatsapp（即刻沟通）、lead-ads（表单线索）、commission（提成对账）、exam（在线考试）、wecom（企业微信）。批次3 中 commission/exam 导航与视图区块改标"批次3 处置删除"，对应后端路由与前端模块已物理删除；whatsapp/lead-ads/wecom 维持批次0/2 状态（wecom/communication 属批次4 专项）。
+- **导航降级现状（批次0，批次3 部分升级为处置删除）**：批次0 曾注释隐藏 5 个导航入口——whatsapp（即刻沟通）、lead-ads（表单线索）、commission（提成对账）、exam（在线考试）、wecom（企业微信）。批次3 中 commission/exam 导航与视图区块改标"批次3 处置删除"，对应后端路由与前端模块已物理删除；whatsapp 已在批次4 处置（视图区块注释、modules/whatsapp.ts 删除）；lead-ads/wecom 维持批次0/2 状态（视图区块注释隐藏）。
 - **批次3 处置**：销售训练/蒸馏/客户守护（后端 3 文件 + routes/agent.ts 12 端点 + 前端 sales-training/sales-skill-center）、提成对账（routes/commission.ts 18 端点 + 前端 commission.ts）、在线考试（knowledge-exams.ts 考试部分 + 前端 exams.ts）已物理删除；maintenance-center（自动维护）与 sales-distillation、sales-skill-center、exam、question-bank、commission 视图区块整块注释（注释标"批次3"）；connector-catalog 移除 odoo 条目。执行记录见 `docs/goodjob-assessment/20-batch3-execution-record.md`。
 - **批次2 后续处置**：index.html 中 lead-ads（表单线索）、wecom（企业微信）、platform-operations（平台运营后台）三个视图区块已整块注释隐藏（注释标"批次2"），对应模块文件 frontend/src/modules/{lead-ads,wecom,social}.ts 与后端 routes/{lead-ads,social}.ts 已物理删除；iam.ts 的 `/api/platform/v1/*` 平台运营端点已移除。执行记录见 `docs/goodjob-assessment/18-batch2-execution-record.md`。
 
@@ -233,7 +233,7 @@
 4. **iam/ 目录与 integrations/ 目录内部子模块关系**（approval-*、access-* 与 iam.ts 路由的对应）。
 5. **kb-training/、exchange/ 子目录**内部结构。
 6. **provider 生态清单**：lead-providers.ts 的 LEAD_PROVIDERS 全量目录与 eu-ted/eurostat-comext/google-places 等 provider 文件的状态。
-7. **whatsapp-plugin 反代目标进程**的启动方式与协议（server-core.ts:352 只见代理侧）。
+7. ~~whatsapp-plugin 反代目标进程~~：whatsapp-plugin 已随批次4移除，此待完善项作废。
 8. **测试文件（155 个 *-test.ts）与被测模块的映射**未纳入。
 9. `agent-runtime-architecture-test.ts`、`agent-api-contracts.ts` 等契约文件的约束内容与运行方式的精确核对。
 
@@ -246,3 +246,4 @@
 | 2026-12-13 | `fa12919467ceeace719eb3279503c6127c0fd6a2`（批次2） | 路由注册表变化：lead-ads.ts(#13)、social.ts(#15) 标注批次2移除，路由文件 30→28；iam.ts 平台运营端点 `/api/platform/v1/*` 移除；前端视图模块 social/wecom/lead-ads 删除、platform-approvals 移除平台运维层 | 批次2 执行 Agent |
 | 2026-12-13 | `1b81049ec87b55cce05357d1f8b89e3972c1ded7`（缺陷修复批） | Agent 操作契约：注册 `POST /api/lead-finder/excel-imports`（filename+contentBase64，补 task.id 完成证据）；runner 三个 CLI 适配器 spawn 统一走 src/cli-spawn.ts（Windows .mjs 包装，调用关系不变） | 主控 |
 | 2026-12-13 | `47e8340c843d7dcf524c027d4bc1137ff7a60a6b`（批次3） | 路由注册表：commission.ts(#16)、knowledge-exams.ts(#19) 标注批次3移除，新增 knowledge-governance.ts(#19a, 11 端点)；agent.ts 66→54 端点（移除 customer-maintenance/sales-* 组）；server-core 轮询表移除 CustomerMaintenanceRunner/SalesTrainingRunner；前端模块清单 53→50（移除 commission/exams/sales-training/sales-skill-center，新增 database-maintenance-core.ts）；data-view 视图区块 commission/exam/question-bank/maintenance-center/sales-distillation/sales-skill-center 整块注释（标"批次3"）；agent-api-contracts 移除考试 19 条与提成 11 条契约；Agent 目标域/契约/导航修剪 sales-training、distillation、exam、commission | 批次3 执行 Agent |
+| 2026-12-13 | 本批（批次4，commit SHA 待主控补登） | 路由注册表：communication.ts(#1, 28 端点) 标注批次4删除，server.ts 注册 30→29；server-core 移除通信反代/静态直 serve/communicationRequest 链与 sendWhatsApp、getCommunicationInbox 执行器及对应 Agent 工具（outreach.send_whatsapp、communication.get_inbox）；agent-api-contracts 移除 whatsapp 6 条与 wecom 3 条契约；触达序列运行器收敛为 email 渠道；前端 modules 50→49（移除 whatsapp.ts，联系方式辅助函数迁入 customers.ts）、#whatsapp 视图区块注释包裹、crm.spec whatsapp 视图用例停用；kb-training 启用清单推送通道与 kb-knowledge-base-service pushToPlugin 分支移除 | 批次4 执行 Agent |

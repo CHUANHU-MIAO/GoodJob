@@ -3,30 +3,14 @@
 <img width="200" height="300" alt="cc8e0570ef598ec305bf7df5b98840d0" src="https://github.com/user-attachments/assets/7eb404f7-8bee-4c59-84aa-09d6b9335c59" />
 
 
-## WhatsApp 集成
+## WhatsApp 集成（已移除）
 
-CRM 的 `WhatsApp` 页面加载仓库内的独立服务 `whatsapp-plugin/`。该目录从已验收的
-`桌面/GoodJob/CRM系统对接` 迁入，保留 Baileys/Meta Provider、PGlite/MySQL、
-AES-256-GCM AuthState、Socket.IO、AI 翻译、测试和部署文档，不使用 CRM 原有的
-`whatsapp-web.js` 页面作为聊天入口。
-
-首次拉取后分别安装依赖：
-
-```bash
-npm install
-npm --prefix whatsapp-plugin install --workspaces=false
-npm run dev
-```
-
-默认地址：CRM `http://127.0.0.1:5188/`，WhatsApp 插件前端
-`http://127.0.0.1:5193/whatsapp-plugin/`，插件 API `http://127.0.0.1:3100/`。
-根目录的 `build` 和 `test` 会同时验证 CRM 与 WhatsApp 插件。
-
-本机迁移数据位于 `whatsapp-plugin/.data/`，其中数据库和 `dev-master.key` 必须成对备份，
-不得提交；生产环境必须按 `whatsapp-plugin/docs/PRODUCTION_DEPLOYMENT.md` 与 CRM 共用 MySQL、
-固定 `SESSION_MASTER_KEY`，并在 CRM 鉴权网关后发布。当前插件是单租户、单实例、私网部署边界。
-
-第三方组件归属见 `whatsapp-plugin/THIRD_PARTY_NOTICES.md`。
+批次 4（2026-12-13）已按项目负责人批准整体移除 WhatsApp 即时通信模块（`whatsapp-plugin/`
+GPL-3.0 链实体、backend 侧 whatsapp-service / whatsapp-followup-sync / routes/communication 等），
+评估与执行记录见 `docs/goodjob-assessment/21-batch4-assessment.md` 与
+`docs/goodjob-assessment/22-batch4-execution-record.md`；历史版本可从 tag
+`pre-governance-batch4` 恢复。客户联系方式字段 `customers.whatsapp`（打开官方网页版
+WhatsApp）保留。
 
 ## 1. 产品定位
 

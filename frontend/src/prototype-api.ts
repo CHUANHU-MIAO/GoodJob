@@ -66,7 +66,6 @@ import {
   loadAiEngineSettings, renderTeamSystemSettings, saveAiEngineSettings, stopCliWaitTicker
 } from "./modules/ai-engine-settings";
 import { initWecomPush, loadWecomPushSettings } from "./modules/notify-wecom";
-import { openWhatsAppCustomerPicker, refreshWhatsAppWorkspace, renderWhatsAppThreads, syncWhatsAppRefresh } from "./modules/whatsapp";
 import {
   agentUiAction, approveAllExternalAgentSteps, closeAgentSkillDetail, controlAgentMission, createAgentPlan,
   ensureUiLayer, inspectAgentTuning, loadAgentGovernance, loadAgentKnowledge, loadAgentMemories, loadAgentRuns,
@@ -3385,13 +3384,8 @@ function installEvents() {
   qs<HTMLElement>("#peerDrawerBackdrop")?.addEventListener("click", closePeerDrawer);
   qs<HTMLButtonElement>("#peerCreateButton")?.addEventListener("click", () => openPeerModal());
   qs<HTMLButtonElement>("#peerImportButton")?.addEventListener("click", () => openPeerImportModal());
-  qs<HTMLInputElement>("#waThreadSearch")?.addEventListener("input", (event) => {
-    state.waThreadSearch = (event.target as HTMLInputElement).value;
-    renderWhatsAppThreads();
-  });
-  qs<HTMLButtonElement>("#waNewChatButton")?.addEventListener("click", openWhatsAppCustomerPicker);
-  qs<HTMLButtonElement>("#waThreadNewButton")?.addEventListener("click", openWhatsAppCustomerPicker);
-  qs<HTMLButtonElement>("#waRefreshButton")?.addEventListener("click", () => void refreshWhatsAppWorkspace());
+  // 批次4: #waThreadSearch/#waNewChatButton/#waThreadNewButton/#waRefreshButton 接线已随 WhatsApp
+  // 视图与 modules/whatsapp.ts 整体移除删除（21号评估4.1批准），恢复方式见22号执行记录。
   qs<HTMLButtonElement>("#leadActiveTab")?.addEventListener("click", () => {
     state.leadView = "active";
     state.leadPage = 1;
@@ -4360,9 +4354,8 @@ export function activateNavView(view: string, after?: () => void) {
   renderMailSectionNav();
   const legacyWorkspace = qs<HTMLElement>("main.main > .workspace");
   if (legacyWorkspace) legacyWorkspace.hidden = !legacyWorkspace.querySelector(":scope > .view.active");
-  document.body.classList.toggle("is-whatsapp-view", view === "whatsapp");
+  document.body.classList.toggle("is-whatsapp-view", view === "whatsapp"); // 批次4: whatsapp 视图已移除，该 toggle 恒为 false（样式与状态保留以便恢复）
   syncLeadTaskDetailClock(view === "lead-task-detail");
-  syncWhatsAppRefresh(false);
   renderTopbarForView(view);
   if (view === "customers") {
     renderCustomers(state.customers);

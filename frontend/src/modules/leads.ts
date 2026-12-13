@@ -21,7 +21,7 @@ import {
 import { amount, badge, escapeHtml, qs, qsa } from "./shared";
 import { countryFlag, isContactDockRowAction, leadContactDockSubject, refreshContactDock, selectLeadForContact } from "./customer-detail";
 import { openDevelopmentEmail, openWhatsAppForContact, researchButtonIcon } from "./development-email";
-import { whatsAppEntryAttrs, whatsAppEntryClass } from "./whatsapp";
+import { whatsAppEntryAttrs, whatsAppEntryClass } from "./customers"; // 批次4: 辅助函数自 modules/whatsapp.ts 迁入
 import { api, toast } from "./ui";
 import { defaultFutureDate, renderPipeline } from "./deals";
 

@@ -99,8 +99,7 @@ services:
       TRUST_PROXY_HOPS: "1"
       PORT: "4188"
       LIBREOFFICE_BIN: /usr/bin/soffice
-      WHATSAPP_PLUGIN_INTERNAL_URL: http://communication:3100
-      WHATSAPP_PLUGIN_PORT: "3100"
+      # 批次4: WHATSAPP_PLUGIN_INTERNAL_URL / WHATSAPP_PLUGIN_PORT 已随通信插件整体移除删除（21号评估4.1批准）
       CORS_ORIGINS: ${PUBLIC_ORIGIN}
       SESSION_COOKIE_SECURE: ${SESSION_COOKIE_SECURE}
       ENABLE_API_DOCS: ${ENABLE_API_DOCS:-true}
@@ -144,51 +143,8 @@ services:
     security_opt:
       - no-new-privileges:true
 
-  communication-migrate:
-    image: ${GOODJOB_COMMUNICATION_IMAGE:-goodjobcrm-communication}:${GOODJOB_RELEASE_ID}
-    build:
-      context: ../..
-      dockerfile: deploy/docker-compose/Dockerfile.communication
-    restart: "no"
-    environment: &communication_environment
-      NODE_ENV: production
-      HOST: 0.0.0.0
-      PORT: "3100"
-      WEB_ORIGIN: ${PUBLIC_ORIGIN}
-      DATABASE_CLIENT: mysql
-      DB_HOST: mysql
-      DB_PORT: "3306"
-      DB_NAME: ${MYSQL_DATABASE}
-      DB_USER: ${MYSQL_USER}
-      LEGACY_POSTGRES_HOST: postgres
-      LEGACY_POSTGRES_PORT: "5432"
-      LEGACY_POSTGRES_DB: ${POSTGRES_DATABASE:-goodjobcrm_whatsapp_prod}
-      LEGACY_POSTGRES_USER: ${POSTGRES_USER:-goodjobcrm_whatsapp_app}
-      MEDIA_STORAGE_PATH: /data/media
-      SEED_DEMO: "false"
-      ALLOW_DEMO_PROVIDER: "false"
-      WHATSAPP_OFFICIAL_ONLY: "true"
-      AUTO_MIGRATE: "false"
-      ALLOW_PRIVATE_AI_ENDPOINTS: "false"
-    secrets: &communication_secrets
-      - mysql_password
-      - postgres_password
-      - communication_session_key
-      - crm_runtime_env
-    networks:
-      - private
-    depends_on:
-      mysql:
-        condition: service_healthy
-    command: ["node", "dist-server/server/scripts/migrate.js"]
-    # 批次0降级：默认不启用（需显式 --profile legacy-comm 才会拉起），恢复方式见批次0执行记录
-    profiles:
-      - tools
-      - legacy-comm
-    mem_limit: 384m
-    cpus: 0.75
-    security_opt:
-      - no-new-privileges:true
+  # 批次4: communication / communication-migrate 服务定义（即 whatsapp-plugin 插件容器，21号评估4.1/4.3批准整体退出）
+  # 已物理删除；批次0 仅将其隔离到 legacy-comm profile，本批批准退出后不再保留服务定义。恢复方式见22号执行记录。
 
   backend:
     image: ${GOODJOB_BACKEND_IMAGE:-goodjobcrm-backend}:${GOODJOB_RELEASE_ID}
@@ -204,10 +160,6 @@ services:
     depends_on:
       mysql:
         condition: service_healthy
-      # 批次0降级：communication 已隔离到 legacy-comm profile，required: false 允许 backend 独立启动
-      communication:
-        condition: service_healthy
-        required: false
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:4188/api/health"]
       interval: 30s
@@ -216,37 +168,6 @@ services:
       start_period: 40s
     mem_limit: ${BACKEND_MEMORY_LIMIT:-640m}
     cpus: ${BACKEND_CPU_LIMIT:-1.5}
-    security_opt:
-      - no-new-privileges:true
-
-  communication:
-    # 批次0降级：默认不启用（需显式 --profile legacy-comm 才会拉起），恢复方式见批次0执行记录
-    image: ${GOODJOB_COMMUNICATION_IMAGE:-goodjobcrm-communication}:${GOODJOB_RELEASE_ID}
-    restart: unless-stopped
-    environment: *communication_environment
-    secrets:
-      - mysql_password
-      - communication_session_key
-      - crm_runtime_env
-    volumes:
-      - communication_media:/data/media
-    networks:
-      - private
-    expose:
-      - "3100"
-    depends_on:
-      mysql:
-        condition: service_healthy
-    profiles:
-      - legacy-comm
-    healthcheck:
-      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:3100/api/health/ready"]
-      interval: 30s
-      timeout: 5s
-      retries: 12
-      start_period: 30s
-    mem_limit: ${COMMUNICATION_MEMORY_LIMIT:-384m}
-    cpus: ${COMMUNICATION_CPU_LIMIT:-1.0}
     security_opt:
       - no-new-privileges:true
 
@@ -263,10 +184,6 @@ services:
     depends_on:
       backend:
         condition: service_healthy
-      # 批次0降级：communication 已隔离到 legacy-comm profile，required: false 允许 gateway 独立启动
-      communication:
-        condition: service_healthy
-        required: false
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/container-health"]
       interval: 30s
@@ -289,8 +206,7 @@ secrets:
     file: ${GOODJOB_SHARED_DIR}/secrets/initial_admin_password
   admin_credentials:
     file: ${GOODJOB_SHARED_DIR}/secrets/admin_credentials.tsv
-  communication_session_key:
-    file: ${GOODJOB_SHARED_DIR}/secrets/communication_session_key
+  # 批次4: communication_session_key secret 已随通信插件移除删除
   crm_runtime_env:
     file: ${GOODJOB_SHARED_DIR}/secrets/crm_runtime_env
 
@@ -299,8 +215,7 @@ volumes:
     name: goodjobcrm_mysql_data
   postgres_data:
     name: goodjobcrm_postgres_data
-  communication_media:
-    name: goodjobcrm_communication_media
+  # 批次4: communication_media 卷已随通信插件移除删除
   uploads_data:
     name: goodjobcrm_uploads_data
 

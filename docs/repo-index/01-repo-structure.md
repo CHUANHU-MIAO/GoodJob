@@ -24,8 +24,8 @@ npm workspaces（根 `package.json`，name: `goodjob-crm`，version 0.1.0，lice
 
 | 目录 | 职责 | 证据 |
 |---|---|---|
-| `whatsapp-plugin` | 独立 WhatsApp CRM 接入插件（baileys 非官方通道 + Meta 官方 Cloud API），自带 server/web/src 结构（64 个 .ts/.tsx），license GPL-3.0-only | `whatsapp-plugin/package.json`、`whatsapp-plugin/README.md` |
-| `deploy/docker-compose` | Docker 部署编排（mysql/backend/communication/gateway 等服务 + 备份/恢复/回滚脚本） | `deploy/docker-compose/compose.yml` |
+| ~~`whatsapp-plugin`~~ | **批次4 已整体移除**（GPL-3.0 链，21号评估4.1批准；tag `pre-governance-batch4` 可恢复历史版本） | 原 `whatsapp-plugin/package.json`（git 历史） |
+| `deploy/docker-compose` | Docker 部署编排（mysql/postgres/backend/gateway 服务 + 备份/恢复/回滚脚本；批次4 移除 communication/communication-migrate 服务定义） | `deploy/docker-compose/compose.yml` |
 | `scripts` | 跨环境启动器（profile/env 包装）、Windows 打包与诊断（`scripts/windows/*.ps1`）、打包模板（`scripts/packaging/`） | `scripts/` 目录 |
 | `agent-skills` | Agent 技能文档集：consultation、customer-lifecycle、development-email、maintenance、outreach、prospecting、system-overview、trade-documents | `agent-skills/` 目录 |
 | `agent-knowledge` | Agent 知识 JSON（00-system-contract、10-customers、11-customer-pool、20-leads、30-prospecting、40-development-email、50-communication、60-background-research、70-navigation、80-operation-contract） | `agent-knowledge/` 目录 |
@@ -41,7 +41,7 @@ npm workspaces（根 `package.json`，name: `goodjob-crm`，version 0.1.0，lice
 
 | 目录 | 内容 |
 |---|---|
-| `backend/src/routes/` | 27 个路由文件（批次2 移除 lead-ads.ts、social.ts；批次3 移除 commission.ts、knowledge-exams.ts，新增 knowledge-governance.ts——由 knowledge-exams.ts 中 11 个 `/api/knowledge/*` 端点逐字迁入）：agent、ai-engine、auth、communication、customers、deals、duplicates、exchange、files、iam、kb、knowledge-governance、lead-finder、leads、mail、notify、orders、organizations、outreach、packaging-plans、prospect-list、prospecting、reports、system、tools、trade-documents、workspace |
+| `backend/src/routes/` | 26 个路由文件（批次2 移除 lead-ads.ts、social.ts；批次3 移除 commission.ts、knowledge-exams.ts，新增 knowledge-governance.ts；批次4 移除 communication.ts）：agent、ai-engine、auth、customers、deals、duplicates、exchange、files、iam、kb、knowledge-governance、lead-finder、leads、mail、notify、orders、organizations、outreach、packaging-plans、prospect-list、prospecting、reports、system、tools、trade-documents、workspace |
 | `backend/src/iam/` | IAM 权限体系：iam-foundation、iam-capabilities、iam-authorization-engine、custom-role、approval-graph/approval-service、platform-mfa（单企业 MFA 保留；批次2 移除 platform-operations-service.ts 与 iam-business-tenant-migration.ts） |
 | `backend/src/integrations/` | 集成平台：integration-service/repository/webhook/oauth/queue/credential-vault/mysql-schema（21 张 `integration_*` 表）、local-runner-*、connector-catalog |
 | `backend/src/kb-training/` | 知识库训练：kb-knowledge-base-service、kb-source-extract、kb-training-service/prompt/repository、pdf-ocr |
@@ -53,7 +53,7 @@ npm workspaces（根 `package.json`，name: `goodjob-crm`，version 0.1.0，lice
 - **AI / Agent**：ai-agent、ai-model-runtime、ai-engine-{settings,prompts,jobs,service}、ai-search-provider、ai-web-search-policy、ai-http-security、agent-{goal,turn-decision,jobs,memory,knowledge,skills,triggers,mission-state,mission-verifier,recovery,workflow,benchmark,api-contracts,api-policy,internal-http,intent-corpus,model-governance,job-security}
 - **搜客 / Prospect**：prospect-*（约 50 个文件：campaigns、runs、scheduler、worker、super-search、deep-mining、execution-kernel、qualification、outreach-batch/plan、coverage-memory、identity-bootstrap、lead-conversion、provider-dispatcher、queue-coordinator 等）
 - **数据提供方 Provider**：un-comtrade-provider、us-census-trade-provider、sec-edgar-provider、eurostat-comext-provider、world-bank-procurement-provider、uk-contracts-finder-provider、eu-ted-provider、google-places-provider、public-company/procurement-providers、wikidata-website-provider、provider-{catalog,contract,runtime,http-client,response-cache,request-logging,network-security}
-- **邮件 / 沟通**：mail-center、inbound-mail-watcher、email-tracking、outbound-security、sender-mailbox、sent-folder-archive、development-email-{skill,reply-stats}、outreach-{sequences,email-sequencer,journey,send-summary}、email-touchpoints、wecom-{command-gateway,command-http,push}（保留：wecom-push 为消息推送中心、wecom-command-gateway 被批次4通信模块引用；批次2 移除 social-meta、lead-ads-ingress 系列）、whatsapp-service、whatsapp-followup-sync
+- **邮件 / 沟通**：mail-center、inbound-mail-watcher、email-tracking、outbound-security、sender-mailbox、sent-folder-archive、development-email-{skill,reply-stats}、outreach-{sequences,email-sequencer,journey,send-summary}、email-touchpoints、wecom-push（保留：消息推送中心，被 inbound-mail-watcher/mail/outreach/notify 引用；批次4 移除 wecom-command-gateway.ts、wecom-command-gateway-test.ts、wecom-command-http-test.ts、whatsapp-service.ts、whatsapp-followup-sync.ts）
 - **客户 / 线索**：customers 相关（customer-intake-parse、customer-intelligence、customer-public-pool；批次3 移除 customer-maintenance）、lead-{assignment,finder-launch,ads-ingress,providers,source-selection 前端}、leads 系列、organization-{relations,strong-identity,identity-conflict-review}
 - **交易 / 单证**：trade-document-{ocr,import,recognition-template}、order-service、shipment-ocr、customs-export、exchange-rates、quote-history、packaging-plan-repository、tracking-provider
 - **文件 / 文档**：file-{storage,derive,share,bundle}、excel-preview、office-document-text、business-card-ocr、advanced-document-templates
@@ -84,7 +84,7 @@ npm workspaces（根 `package.json`，name: `goodjob-crm`，version 0.1.0，lice
   - **数据/看板**：dashboard(1,828)、insights、reports、models(3,761)、events、logs、navigation、shared、ui、date-time-picker、ec-charts
   - **客户/线索**：customers、customer-detail(1,548)、customer-intake、leads、lead-sources、lead-finder(3,159)、suppliers、contacts 相关（批次2 移除 lead-ads）
   - **搜客**：prospecting(3,812)、prospect-radar（src 根）、lead-ai-search（src 根）、auto-flow(4,932)
-  - **沟通**：mail-center(4,105)、whatsapp(487)、notify-wecom、development-email、outreach(2,183)、maintenance-center（批次2 移除 wecom、social 视图模块）
+  - **沟通**：mail-center(4,105)、notify-wecom、development-email、outreach(2,183)、maintenance-center（批次2 移除 wecom、social 视图模块；批次4 移除 whatsapp 模块，其 WhatsApp 联系方式辅助函数迁入 customers.ts）
   - **交易**：deals(1,941)、orders(2,335)、trade-documents(4,374)、container-load、shipments、packaging-plans、exchange、products（批次3 移除 commission）
   - **知识/培训**：kb-training(2,219)、knowledge（批次3 移除 exams、sales-training、sales-skill-center）
   - **系统**：auth、access-control、profile、platform-approvals、plan-tasks、workspace(1,693)、file-center、database-maintenance、collaboration、tools、ai-engine-settings、agent(1,884)、integration 相关
@@ -97,8 +97,8 @@ npm workspaces（根 `package.json`，name: `goodjob-crm`，version 0.1.0，lice
 
 - 根 `package.json` 关键 scripts：
   - `dev` → `app:dev` → `scripts/run-with-profile.mjs development npm run dev:services`
-  - `dev:services` = concurrently 同时跑 backend(`dev:mysql`)、frontend(`vite --port 5188`)、whatsapp-plugin(`PORT=3100`)
-  - `build` 链：integration-sdk → backend → frontend → integration-worker → goodjob-runner → whatsapp-plugin（顺序构建）
+  - `dev:services` = concurrently 同时跑 backend(`dev:mysql`)、frontend(`vite --port 5188`)（批次4 移除 whatsapp-plugin dev 链）
+  - `build` 链：integration-sdk → backend → frontend → integration-worker → goodjob-runner（顺序构建；批次4 移除 whatsapp-plugin 段）
   - `test`：各 workspace test 依序执行；`test:mysql` 走 `scripts/run-with-profile.mjs test`
   - `db:migrate:dev` / `db:migrate:personal` → backend `db:migrate:mysql`（`tsx src/migrate-mysql.ts`）
 - 后端启动入口：`backend/src/server.ts`（dev: `tsx watch src/server.ts`；prod: `node dist/server.js`）；Worker 入口：`backend/src/prospect-worker-entry.ts`（`dev:worker`/`start:worker`）。
@@ -106,7 +106,7 @@ npm workspaces（根 `package.json`，name: `goodjob-crm`，version 0.1.0，lice
 - 部署入口：
   - `deploy-ubuntu.sh`（根，690 行）— Ubuntu 一键部署
   - `update-docker.sh`（根，4 行，轻量包装）
-  - `deploy/docker-compose/`：install-docker-ubuntu.sh、configure.sh、manage.sh、backup.sh、restore.sh、rollback.sh、Dockerfile.{backend,communication,gateway}、nginx.conf、baota-nginx.include.conf、DOCKER-BAOTA-INSTALL.md
+  - `deploy/docker-compose/`：install-docker-ubuntu.sh、configure.sh、manage.sh、backup.sh、restore.sh、rollback.sh、Dockerfile.{backend,gateway}、nginx.conf（批次4 删除 Dockerfile.communication，nginx.conf 移除 /whatsapp-plugin/* location）、baota-nginx.include.conf、DOCKER-BAOTA-INSTALL.md
   - Windows 打包：`scripts/windows/`（Start/Stop/Update/Update-GoodJob.ps1 等）、`scripts/build-windows-portable.sh`、`scripts/packaging/`
 
 ---
@@ -128,7 +128,7 @@ npm workspaces（根 `package.json`，name: `goodjob-crm`，version 0.1.0，lice
 
 ### 4.2 `deploy/docker-compose/deploy.env.example`
 
-部署公开配置：`COMPOSE_PROJECT_NAME`、`GOODJOB_SHARED_DIR`、`DOMAIN/PUBLIC_*`、`GOODJOB_HTTP_PORT`、镜像模式 `GOODJOB_IMAGE_MODE=registry` + 三镜像地址（backend/gateway/communication，阿里云 ACR 中国香港区域）、`MYSQL_*`、`GOODJOB_BACKUP_RETENTION_COUNT`、资源限额 `*_MEMORY_LIMIT`/`*_CPU_LIMIT`。
+部署公开配置：`COMPOSE_PROJECT_NAME`、`GOODJOB_SHARED_DIR`、`DOMAIN/PUBLIC_*`、`GOODJOB_HTTP_PORT`、镜像模式 `GOODJOB_IMAGE_MODE=registry` + 镜像地址（backend/gateway，阿里云 ACR 中国香港区域；批次4 移除 communication 镜像）、`MYSQL_*`、`GOODJOB_BACKUP_RETENTION_COUNT`、资源限额 `*_MEMORY_LIMIT`/`*_CPU_LIMIT`。
 
 ### 4.3 compose 服务清单（`deploy/docker-compose/compose.yml`，批次 0 后客观状态）
 
@@ -137,11 +137,11 @@ npm workspaces（根 `package.json`，name: `goodjob-crm`，version 0.1.0，lice
 | mysql | 常驻（无 profile） |
 | postgres | `legacy-migration`（仅历史迁移） |
 | backend-migrate | `tools` |
-| communication-migrate | `tools` + **`legacy-comm`**（注释："批次0降级：默认不启用（需显式 --profile legacy-comm 才会拉起）"） |
+| ~~communication-migrate~~ | **批次4 服务定义已物理删除**（批次0 仅 profile 隔离；21号评估4.1/4.3批准整体退出） |
 | backend | 常驻 |
-| communication | **`legacy-comm`**（已隔离，默认不启动） |
+| ~~communication~~ | **批次4 服务定义已物理删除**（批次0 仅 profile 隔离；21号评估4.1/4.3批准整体退出） |
 | gateway | 常驻 |
-| secrets/volumes | mysql_password、mysql_root_password、postgres_password、initial_admin_password、admin_credentials、communication_session_key、crm_runtime_env 等 |
+| secrets/volumes | mysql_password、mysql_root_password、postgres_password、initial_admin_password、admin_credentials、crm_runtime_env 等（批次4 移除 communication_session_key secret 与 communication_media 卷） |
 
 ---
 
@@ -167,11 +167,11 @@ npm workspaces（根 `package.json`，name: `goodjob-crm`，version 0.1.0，lice
 ## 6. 第三方依赖及版本
 
 - **根 package.json**：dependencies `html-to-image ^1.11.13`、`imapflow ^1.6.5`、`mailparser ^3.9.14`；devDependencies `concurrently ^9.2.1`。
-- **backend**：express ^4.19.2、mysql2 ^3.22.5、bullmq ^5.80.3、zod、helmet、cors、express-rate-limit、jsonwebtoken、nodemailer、swagger-ui-express、whatsapp-web.js、twilio、pdf-lib、pdfjs-dist、xlsx-js-style、qrcode、cheerio、archiver、ajv、tldts 等（27 项）；TypeScript ^5.7.2（tsx 运行）。
+- **backend**：express ^4.19.2、mysql2 ^3.22.5、bullmq ^5.80.3、zod、helmet、cors、express-rate-limit、jsonwebtoken、nodemailer、swagger-ui-express、pdf-lib（批次4 移除 whatsapp-web.js、twilio 依赖）、pdfjs-dist、xlsx-js-style、qrcode、cheerio、archiver、ajv、tldts 等（27 项）；TypeScript ^5.7.2（tsx 运行）。
 - **frontend**：react ^19.0.0、react-dom、vite ^6.0.7、three ^0.185.1、echarts ^6.1.0、globe.gl、d3-geo、topojson-client、world-atlas、xlsx、jspdf、html2canvas、i18n-iso-countries、flag-icons；测试 @playwright/test。
 - **integration-worker**：@modelcontextprotocol/client、bullmq、mysql2、ajv、zod。
 - **goodjob-runner**：@playwright/mcp。
-- **whatsapp-plugin**：@whiskeysockets/baileys 7.0.0-rc13、socket.io 4.8.3、express、mysql2、pg、@electric-sql/pglite、react、@tanstack/react-query、pino、undici 等；license 字段：**GPL-3.0-only**（`whatsapp-plugin/package.json`；根 LICENSE 文件为 GNU GPLv3 全文）。与主仓 Apache-2.0（根 package.json `license: "Apache-2.0"`）分离，客观记录。
+- ~~**whatsapp-plugin**~~：**批次4 已整体移除**（原依赖 @whiskeysockets/baileys 7.0.0-rc13、libsignal 6.0.0（GPL-3.0）等，license GPL-3.0-only；目录与自身 package-lock 一并删除，历史版本见 tag `pre-governance-batch4`）。主仓 Apache-2.0（根 package.json `license: "Apache-2.0"`）。
 - **许可证文件清单**：根目录 `LICENSE`（Apache-2.0）、`NOTICE`、`THIRD_PARTY_NOTICES.md`、`LICENSES/`（Apache-2.0.txt、GPL-3.0-only.txt、LGPL-3.0-or-later.txt、MIT.txt）；`whatsapp-plugin/` 下同样有 LICENSE（GPLv3）、LICENSES/、THIRD_PARTY_NOTICES.md。
 
 ---
@@ -214,7 +214,7 @@ npm workspaces（根 `package.json`，name: `goodjob-crm`，version 0.1.0，lice
 1. **compose.yml 全文精读**：仅核对了服务名与 profile 字段，健康检查、依赖关系、网关路由细节未逐行展开。
 2. **mysql-store.ts 迁移机制细节**：`migrateMysqlSchema()` 的版本号/幂等策略未深入（单文件 15,666 行，仅统计规模与入口）。
 3. **frontend/index.html（38,660 行）内部结构**：未拆解内联 JS 的 data-view 清单与模块挂载方式，仅统计规模。
-4. **whatsapp-plugin server/web 内部**：仅列到一层目录，services/security/db 子模块未逐一说明。
+4. ~~whatsapp-plugin server/web 内部~~：该目录已随批次4移除，此待完善项作废。
 5. **agent-skills / agent-knowledge 内容质量**：仅列文件名，未评估内容与 backend 加载逻辑（`agent-skills.ts`、`agent-knowledge.ts`）的对应关系。
 6. **路由 707 条的逐域分布**：未按 routes/*.ts 文件分别统计每文件路由数。
 7. **docs/repo-index/02 号文档缺失**：任务提示提及 00–02，实际仅有 00 与 03；02 是否计划中/已被合并，需主 Agent 确认。
@@ -230,3 +230,4 @@ npm workspaces（根 `package.json`，name: `goodjob-crm`，version 0.1.0，lice
 | 2026-12-13 | `fa12919467ceeace719eb3279503c6127c0fd6a2`（批次2） | 批次2 移除 SaaS/租户专属与社交运营入口：routes/lead-ads.ts、routes/social.ts、lead-ads-ingress 系列、iam/platform-operations-service.ts、iam-business-tenant-migration.ts、frontend modules social/wecom/lead-ads；routes 目录 30→28 个文件；platform-approvals.ts 移除平台运维层 | 批次2 执行 Agent |
 | 2026-12-13 | `1b81049ec87b55cce05357d1f8b89e3972c1ded7`（缺陷修复批） | goodjob-runner 新增 src/cli-spawn.ts（Windows .mjs/.js/.cjs spawn 包装）；browser-service.ts Windows 检测列表补充 Edge/LOCALAPPDATA Chrome；goodjob-runner、integration-worker 测试脚本改用 run-with-env.mjs；跨平台兼容修复详见 14 号报告 §8 | 主控 |
 | 2026-12-13 | `47e8340c843d7dcf524c027d4bc1137ff7a60a6b`（批次3） | 批次3 处置：routes 目录 28→27（移除 commission.ts、knowledge-exams.ts，新增 knowledge-governance.ts 由后者 11 个 `/api/knowledge/*` 端点逐字迁入）；移除后端 sales-distillation.ts、sales-training.ts、customer-maintenance.ts 及 3 个测试、exam-system-test.ts；server-core 移除 CustomerMaintenanceRunner/SalesTrainingRunner 装配与考试 helper；iam-foundation 移除 commission.read/commission.manage 权限码；connector-catalog 移除 odoo 条目；前端移除 modules commission/exams/sales-training/sales-skill-center（新增 database-maintenance-core.ts 承接 exams.ts 被复用工具），modules 53→50 | 批次3 执行 Agent |
+| 2026-12-13 | 本批（批次4，commit SHA 待主控补登） | 批次4 处置：routes 目录 27→26（移除 communication.ts，28 端点）；移除 whatsapp-plugin/ 整目录（118 文件，GPL-3.0 链）、backend whatsapp-service.ts / whatsapp-followup-sync.ts(+test) / wecom-command-gateway.ts(+2 test)、server-core 通信反代与静态直 serve / twilio 初始化 / sendWhatsApp / getCommunicationInbox / communicationRequest 执行器；backend 依赖移除 whatsapp-web.js、twilio；compose 移除 communication/communication-migrate 服务定义、Dockerfile.communication、nginx /whatsapp-plugin/* location、部署脚本 whatsapp-plugin 段；前端移除 modules/whatsapp.ts（WhatsApp 联系方式辅助函数迁入 customers.ts），index.html #whatsapp 视图区块注释包裹；store/types 层 whatsapp_*/wecom_* 表结构与类型保留待批次5 | 批次4 执行 Agent |

@@ -15,36 +15,30 @@ ARCHIVE_PATH="$OUTPUT_DIR/$PACKAGE_NAME.tar.gz"
 trap 'rm -rf "$STAGING_ROOT"' EXIT
 
 command -v rsync >/dev/null 2>&1 || { printf '缺少 rsync\n' >&2; exit 1; }
-printf '执行 CRM、前端和 Communication 生产构建...\n'
+printf '执行 CRM、前端生产构建...\n' # 批次4: Communication 构建已随 WhatsApp 整体移除删除
 npm --prefix "$PROJECT_ROOT" run build
 
 for required in \
   backend/dist/server.js \
   backend/dist/migrate-mysql.js \
-  frontend/dist/index.html \
-  whatsapp-plugin/dist/index.html \
-  whatsapp-plugin/dist-server/server/index.js \
-  whatsapp-plugin/dist-server/server/scripts/migrate.js \
-  whatsapp-plugin/dist-server/server/scripts/migrate-postgres-to-mysql.js; do
+  frontend/dist/index.html; do
+  # 批次4: whatsapp-plugin 构建产物校验已随 WhatsApp 整体移除删除（21号评估4.1批准）
+
   [[ -f "$PROJECT_ROOT/$required" ]] || { printf '缺少构建产物：%s\n' "$required" >&2; exit 1; }
 done
 
 install -d "$OUTPUT_DIR" "$STAGING_DIR/backend" "$STAGING_DIR/frontend" \
-  "$STAGING_DIR/whatsapp-plugin" "$STAGING_DIR/integration-sdk" \
+  "$STAGING_DIR/integration-sdk" \
   "$STAGING_DIR/integration-worker" "$STAGING_DIR/deploy"
 cp "$PROJECT_ROOT/package.json" "$PROJECT_ROOT/package-lock.json" "$STAGING_DIR/"
 cp "$PROJECT_ROOT/backend/package.json" "$STAGING_DIR/backend/"
 cp "$PROJECT_ROOT/frontend/package.json" "$STAGING_DIR/frontend/"
 cp "$PROJECT_ROOT/integration-sdk/package.json" "$STAGING_DIR/integration-sdk/"
 cp "$PROJECT_ROOT/integration-worker/package.json" "$STAGING_DIR/integration-worker/"
-cp "$PROJECT_ROOT/whatsapp-plugin/package.json" \
-  "$PROJECT_ROOT/whatsapp-plugin/package-lock.json" "$STAGING_DIR/whatsapp-plugin/"
 rsync -a "$PROJECT_ROOT/backend/dist/" "$STAGING_DIR/backend/dist/"
 rsync -a "$PROJECT_ROOT/backend/resources/" "$STAGING_DIR/backend/resources/"
 rsync -a "$PROJECT_ROOT/integration-sdk/dist/" "$STAGING_DIR/integration-sdk/dist/"
 rsync -a "$PROJECT_ROOT/frontend/dist/" "$STAGING_DIR/frontend/dist/"
-rsync -a "$PROJECT_ROOT/whatsapp-plugin/dist/" "$STAGING_DIR/whatsapp-plugin/dist/"
-rsync -a "$PROJECT_ROOT/whatsapp-plugin/dist-server/" "$STAGING_DIR/whatsapp-plugin/dist-server/"
 rsync -a "$PROJECT_ROOT/agent-knowledge/" "$STAGING_DIR/agent-knowledge/"
 rsync -a "$PROJECT_ROOT/agent-skills/" "$STAGING_DIR/agent-skills/"
 rsync -a "$PROJECT_ROOT/deploy/docker-compose/" "$STAGING_DIR/deploy/docker-compose/"

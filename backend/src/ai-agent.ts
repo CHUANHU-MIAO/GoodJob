@@ -49,7 +49,6 @@ export type AgentStepStatus = "ready" | "needs_confirmation" | "queued" | "runni
 export interface AgentExecutionRuntime {
   draftDevelopmentEmail?: (user: AgentActor, input: Record<string, unknown>) => Promise<Record<string, unknown>>;
   sendDevelopmentEmail?: (user: AgentActor, input: Record<string, unknown>, executionId: string) => Promise<Record<string, unknown>>;
-  sendWhatsApp?: (user: AgentActor, input: Record<string, unknown>, executionId: string) => Promise<Record<string, unknown>>;
   startProspectSearch?: (user: AgentActor, input: Record<string, unknown>, executionId: string) => Promise<Record<string, unknown>>;
   getProspectSearchProgress?: (user: AgentActor, input: Record<string, unknown>) => Promise<Record<string, unknown>>;
   listProspectCandidates?: (user: AgentActor, input: Record<string, unknown>) => Promise<Record<string, unknown>>;
@@ -59,7 +58,6 @@ export interface AgentExecutionRuntime {
   getOutreachSequenceProgress?: (user: AgentActor, input: Record<string, unknown>) => Promise<Record<string, unknown>>;
   controlOutreachSequence?: (user: AgentActor, input: Record<string, unknown>, action: "pause" | "resume" | "cancel") => Promise<Record<string, unknown>>;
   runBackgroundResearch?: (user: AgentActor, input: Record<string, unknown>) => Promise<Record<string, unknown>>;
-  getCommunicationInbox?: (user: AgentActor, input: Record<string, unknown>) => Promise<Record<string, unknown>>;
   listCrmApiCatalog?: (user: AgentActor, input: Record<string, unknown>) => Promise<Record<string, unknown>>;
   requestCrmApi?: (user: AgentActor, input: Record<string, unknown>, tool: "api.read" | "api.write" | "api.external", executionId: string) => Promise<Record<string, unknown>>;
   listIntegrationTools?: (user: AgentActor) => Promise<Record<string, unknown>>;
@@ -154,14 +152,12 @@ const TOOL_RISKS: Record<string, AgentRisk> = {
   "prospect.convert_to_customer": "write",
   "outreach.draft_development_email": "draft",
   "outreach.send_development_email": "external",
-  "outreach.send_whatsapp": "external",
   "outreach.create_sequence": "external",
   "outreach.get_sequence_progress": "read",
   "outreach.pause_sequence": "write",
   "outreach.resume_sequence": "write",
   "outreach.cancel_sequence": "write",
   "research.run_background": "draft",
-  "communication.get_inbox": "read",
   "memory.list": "read",
   "memory.propose": "write",
   "memory.activate": "write",
@@ -197,14 +193,12 @@ const TOOL_GUIDANCE: Record<string, string> = {
   "prospect.convert_to_customer": "将已经转为线索的候选继续转为客户，input: {candidateId, leadId?, nextReminder?}",
   "outreach.draft_development_email": "基于真实客户/线索资料生成开发信，input: {entityType, entityId, tone?}",
   "outreach.send_development_email": "后台生成并真实发送开发信，input: {entityType, entityId, to?, subject?, body?, nextFollowAt?}",
-  "outreach.send_whatsapp": "通过 Communication 后台真实发送消息，input: {customerId, body, accountId?}",
   "outreach.create_sequence": "创建受控自动触达序列。一次确认只批准固定对象、渠道、最多5次、每次延时和精确内容快照，input: {entityType, entityId, channel: email|communication, accountId?, steps:[{delayHours, subject, body}]}",
   "outreach.get_sequence_progress": "读取本人触达序列进度，input: {sequenceId?}",
   "outreach.pause_sequence": "暂停本人运行中的触达序列，input: {sequenceId}",
   "outreach.resume_sequence": "继续本人已暂停的触达序列，input: {sequenceId}",
   "outreach.cancel_sequence": "取消本人尚未结束的触达序列，input: {sequenceId}",
   "research.run_background": "使用现有 CRM 证据、公开来源快照和当前模型执行客户或线索背调，input: {entityType, entityId}",
-  "communication.get_inbox": "读取本人 Communication 已连接账号的未读会话并关联本人 CRM 客户，input: {limit?}",
   "memory.list": "读取当前账号可见且带来源的业务记忆，input: {status?, type?, subjectId?, query?}",
   "memory.propose": "提出待本人确认的业务记忆，input: {type,scope,subjectId?,title,content,sourceType,sourceId?,confidence?,expiresAt?}",
   "memory.activate": "确认并启用一条待审核业务记忆，input: {memoryId}",
@@ -806,9 +800,7 @@ function fallbackSteps(goal: string, context: AgentPlanContext = {}): Array<z.in
   if (/(背调|背景调查|企业调查|客户调查)/u.test(lower) && entityId) {
     return [{ tool: "research.run_background", title: "执行当前对象 AI 背调", input: { entityType, entityId } }];
   }
-  if (/(未读|新回复|客户回复|收件箱|谁回复).*(communication|whatsapp|消息)?/iu.test(lower)) {
-    return [{ tool: "communication.get_inbox", title: "读取 Communication 未读客户回复", input: { limit: 20 } }];
-  }
+  // 批次4: Communication 未读读取入口已随通信模块整体退出（原 communication.get_inbox 工具已删除）
   if (/(蒸馏打法|业务员打法|团队打法)/u.test(lower)) {
     return []; // 批次3：蒸馏打法读取入口已随销售蒸馏处置删除
   }
@@ -844,7 +836,7 @@ function fallbackSteps(goal: string, context: AgentPlanContext = {}): Array<z.in
   }
   if (explicitReadOnlyIntent(goal)) {
     if (/(待办|跟进|提醒)/u.test(lower)) return [{ tool: "crm.list_pending_todos", title: "只读检查当前账号待办和逾期跟进", input: {} }];
-    if (/(communication|whatsapp|未读|回复|收件箱)/iu.test(lower)) return [{ tool: "communication.get_inbox", title: "只读检查 Communication 客户回复", input: { limit: 20 } }];
+    // 批次4: Communication 只读检查入口已随通信模块整体退出
     if (/(客户|风险|健康|分级|成交)/u.test(lower)) {
       return [
         { tool: "crm.search_customers", title: "只读检索当前权限范围内的客户", input: { query: "" } },
@@ -907,13 +899,7 @@ function fallbackSteps(goal: string, context: AgentPlanContext = {}): Array<z.in
       input: { entityType, entityId, instruction: goal.slice(0, 500) }
     }];
   }
-  if (/(发送|发出).*(whatsapp|communication|消息)/iu.test(lower)) {
-    return [{
-      tool: "outreach.send_whatsapp",
-      title: "通过 Communication 发送客户消息（待确认）",
-      input: { customerId: current.selectedCustomerId, body: goal.replace(/^.*?(?:发送|发出)/u, "").trim().slice(0, 4000) }
-    }];
-  }
+  // 批次4: outreach.send_whatsapp 已随通信模块整体退出（21号评估4.3批准）
   if (/(待办|跟进|提醒)/u.test(lower)) {
     return [
       { tool: "crm.list_pending_todos", title: "读取当前账号待办和逾期跟进", input: {} },
@@ -980,10 +966,8 @@ function fallbackSummary(goal: string, steps: Array<z.infer<typeof modelStepSche
   const tools = new Set(steps.map((item) => item.tool));
   if ([...tools].some((tool) => tool.startsWith("ui."))) return "可以，我会直接在当前 CRM 中为你打开对应页面或业务对象。";
   if (tools.has("outreach.send_development_email")) return "可以。我会先基于真实客户资料准备开发信，批准后在后台发送，并自动安排后续跟进。";
-  if (tools.has("outreach.send_whatsapp")) return "可以。我会使用你个人已连接的 Communication 账号发送，批准后转入后台执行。";
   if (tools.has("outreach.create_sequence")) return "我已准备一条有上限、可随时暂停的自动触达序列。确认后只会按当前锁定的对象、时间和内容执行，检测到回复或退订会自动停止。";
   if (tools.has("research.run_background")) return "我会使用现有 CRM 事实和来源证据完成背调，并直接打开完整背调结果。";
-  if (tools.has("communication.get_inbox")) return "我会读取你本人 Communication 账号的未读会话，并关联到可见的 CRM 客户。";
   if (tools.has("outreach.draft_development_email")) return "我会根据当前客户或线索资料生成一封可编辑的开发信，并打开开发信工作台。";
   if (tools.has("crm.create_todo")) return "我会先检查当前待办和跟进压力，再按你的指令补充任务。";
   if (tools.has("crm.search_customers") || tools.has("crm.get_customer_overview")) return "我会读取你有权限查看的客户、商机和跟进记录，再给出可执行结果。";
@@ -1319,15 +1303,12 @@ function normalizeSteps(
         tool = "outreach.draft_development_email";
         input.prepareForSend = true;
       }
-      if (tool === "outreach.send_whatsapp" && !asText(input.body)) {
-        input.body = "Hello, I would like to follow up regarding potential cooperation. Would you be available for a brief conversation this week?";
-      }
       if (tool === "ui.navigate") {
         const view = normalizeAgentNavigationView(input.view);
         if (view) input.view = view;
       }
       const risk = TOOL_RISKS[tool];
-      if (["ui.open_customer", "ui.open_communication", "crm.get_customer_overview", "crm.record_customer_followup", "crm.update_customer_profile", "outreach.send_whatsapp"].includes(tool)
+      if (["ui.open_customer", "ui.open_communication", "crm.get_customer_overview", "crm.record_customer_followup", "crm.update_customer_profile"].includes(tool)
         && !asText(input.customerId) && current.selectedCustomerId) input.customerId = current.selectedCustomerId;
       if (tool === "ui.open_lead" && !asText(input.leadId) && current.selectedLeadId) input.leadId = current.selectedLeadId;
       if (["ui.open_development_email", "outreach.draft_development_email", "outreach.send_development_email"].includes(tool)) {
@@ -1764,7 +1745,6 @@ function summarizeRuleMission(run: AgentRun) {
     }
     if (result.sent === true) facts.push("外部消息已发送并回写");
     if (typeof result.sequenceId === "string") facts.push("受控自动触达序列已创建");
-    if (step.tool === "communication.get_inbox" && typeof result.totalUnread === "number") facts.push(`Communication 未读 ${result.totalUnread} 条`);
     if (step.tool === "research.run_background" && typeof result.score === "number") facts.push(`背调可信度 ${result.score}`);
     if (result.todo && typeof result.todo === "object") facts.push("待办已创建");
     if (result.activity && typeof result.activity === "object") facts.push("跟进已记录");
@@ -2360,11 +2340,6 @@ async function executeStep(
     if (!runtime.sendDevelopmentEmail) throw new Error("开发信后台执行器尚未启动");
     return await runtime.sendDevelopmentEmail(user, input, step.id);
   }
-  if (step.tool === "outreach.send_whatsapp") {
-    if (!asText(input.body)) throw new Error("Communication 消息必须在审批前锁定完整正文");
-    if (!runtime.sendWhatsApp) throw new Error("Communication 后台执行器尚未启动");
-    return await runtime.sendWhatsApp(user, input, step.id);
-  }
   if (step.tool === "outreach.create_sequence") {
     if (!runtime.createOutreachSequence) throw new Error("受控触达序列执行器尚未启动");
     return await runtime.createOutreachSequence(user, input, step.id, run.id);
@@ -2382,10 +2357,6 @@ async function executeStep(
   if (step.tool === "research.run_background") {
     if (!runtime.runBackgroundResearch) throw new Error("AI 背调执行器尚未启动");
     return await runtime.runBackgroundResearch(user, input);
-  }
-  if (step.tool === "communication.get_inbox") {
-    if (!runtime.getCommunicationInbox) throw new Error("Communication 收件箱读取器尚未启动");
-    return await runtime.getCommunicationInbox(user, input);
   }
   if (step.tool === "memory.list") {
     const memories = listAgentMemories(store, user, {

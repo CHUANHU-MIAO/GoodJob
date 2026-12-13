@@ -674,33 +674,7 @@ define("POST /api/prospect-list/{id}/follow-up", objectSchema([], { channel: one
 define("POST /api/deal-recommendations/{id}/dismiss", reasonSchema, "忽略商机建议并记录原因。");
 define("POST /api/deal-recommendations/{id}/link-deal", objectSchema(["dealId"], { dealId: string({ minLength: 1 }) }), "把商机建议关联到本人真实商机。");
 
-define("POST /api/whatsapp/customers/{customerId}/binding", objectSchema(["phoneNumber"], { phoneNumber: string({ pattern: "^\\+[1-9]\\d{6,14}$" }), waProfileName: string() }), "保存客户的 WhatsApp 号码，不涉及个人 Communication 账号扫码绑定。");
-define("POST /api/whatsapp/customers/{customerId}/messages", objectSchema(["direction", "content"], { direction: oneOf("inbound", "outbound"), content: string({ minLength: 1, maxLength: 4000 }), mediaUrl: string() }), "outbound 可能真实发送，必须冻结客户、方向、正文和媒体地址后确认；inbound 只可记录已发生事实。");
-defineMany(["POST /api/whatsapp/customers/{customerId}/read", "POST /api/whatsapp/messages/{id}/translate", "DELETE /api/whatsapp/messages/{id}"], emptySchema, "管理本人可见 Communication 消息；删除需要明确确认。");
-define("POST /api/whatsapp/followup-sync", objectSchema(["runId", "runDate", "timezone"], {
-  runId: string({ minLength: 1, maxLength: 128 }),
-  runDate: string({ pattern: "^\\d{4}-\\d{2}-\\d{2}$" }),
-  timezone: string({ minLength: 1, maxLength: 64 }),
-  conversations: array(objectSchema(["conversationId"], {
-    conversationId: string({ minLength: 1, maxLength: 180 }),
-    contactName: string({ maxLength: 180 }),
-    contactPhone: string({ maxLength: 40 }),
-    priorActivityId: string({ maxLength: 180 }),
-    messages: array(objectSchema(["direction", "occurredAt"], {
-      direction: oneOf("inbound", "outbound"),
-      occurredAt: string({ minLength: 1, maxLength: 40 }),
-      body: string({ maxLength: 8000 })
-    }), { maxItems: 500 })
-  }), { maxItems: 30 })
-}), "接收 Communication 插件同步的当日会话批次，由 CRM 匹配客户并生成跟进结论写入跟进/线索；runId/runDate/timezone 必须来自插件同步任务，会话正文只用于整理摘要、原文不落库，响应逐会话明细是记账证据。");
-define("POST /api/whatsapp/followup-sync/preview", objectSchema(["runDate"], {
-  runDate: string({ pattern: "^\\d{4}-\\d{2}-\\d{2}$" }),
-  conversations: array(objectSchema(["conversationId"], {
-    conversationId: string({ minLength: 1, maxLength: 180 }),
-    contactName: string({ maxLength: 180 }),
-    contactPhone: string({ maxLength: 40 })
-  }), { maxItems: 30 })
-}), "只读预演：逐会话返回同步后会「写入已有客户跟进 / 新建线索 / 因号码歧义跳过」，供插件同步前列出可勾选清单；不写库、不调模型、不发站内信。");
+// 批次4: /api/whatsapp/* 的 Agent 接口契约（原 6 条，含 followup-sync）已随通信模块整体退出删除（21号评估4.3批准）
 
 // 批次3：提成对账（/api/commission/*）的 Agent 接口契约（原 11 条 + 3 个字段定义）已随处置删除
 
@@ -771,10 +745,8 @@ define("POST /api/trade-documents/{id}/send", objectSchema(["recipient"], { chan
 define("POST /api/deals/{dealId}/generate-customs", emptySchema, "根据真实商机、客户及已有关联单据生成报关资料草稿。");
 define("POST /api/customs-documents/export", objectSchema(["customsDocument"], { customsDocument: { type: "object", required: ["customerId", "dealId", "number", "issueDate", "items"], additionalProperties: false, properties: { id: string(), customerId: string({ minLength: 1 }), dealId: string({ minLength: 1 }), tradeDocumentId: string(), number: string({ minLength: 1 }), issueDate: string({ minLength: 1 }), shipper: string(), shipperAddress: string(), shipperTaxNo: string(), consignee: string(), consigneeAddress: string(), manufacturer: string(), manufacturerTaxNo: string(), transportMode: string(), vesselName: string(), exitPort: string(), exitDate: string(), tradeMode: string(), supervisionMode: string(), tradeCountry: string(), destinationCountry: string(), packageType: string(), packageCount: number({ minimum: 0 }), grossWeight: number({ minimum: 0 }), netWeight: number({ minimum: 0 }), tradeMethod: string(), contractNo: string(), currency: string(), incoterm: string(), paymentTerm: string(), notes: string(), status: oneOf("draft", "ready", "exported"), ownerId: string(), teamId: string(), updatedAt: string(), items: array(objectSchema(["product"], { ...documentItemFields, brand: string(), brandType: string(), exportBenefit: string(), inspectionCode: string(), productEnglish: string() }), { minItems: 1 }) } } }), "导出报关资料；服务端再次校验商机、客户归属和必填报关字段。");
 
-defineMany(["POST /api/wecom/messages/{id}/archive", "POST /api/tools/ocr/jobs/{id}/sync-lead", "POST /api/prospect-agent-jobs/{id}/retry", "POST /api/prospect-agent-jobs/{id}/cancel", "POST /api/prospect-schedules/{id}/pause", "POST /api/prospect-schedules/{id}/resume", "DELETE /api/prospect-schedules/{id}", "POST /api/dashboard/priority-tasks/batch-process"], emptySchema, "执行当前账号有权限的状态动作；服务端核验对象归属和可转换状态。");
-define("POST /api/wecom-command/endpoints/{id}/disable", emptySchema, "停用当前团队的企业微信指令回调；服务端按当前管理员团队范围校验目标端点。");
-define("DELETE /api/wecom-command/bindings/{id}", emptySchema, "撤销当前团队的企业微信成员绑定；服务端按当前管理员团队范围校验目标绑定。");
-define("POST /api/wecom/commands/{callbackPublicId}", emptySchema, "接收企业微信官方加密回调；该公开入口只执行签名、时间窗、解密和绑定校验，不接受 Agent 伪造业务指令。");
+defineMany(["POST /api/tools/ocr/jobs/{id}/sync-lead", "POST /api/prospect-agent-jobs/{id}/retry", "POST /api/prospect-agent-jobs/{id}/cancel", "POST /api/prospect-schedules/{id}/pause", "POST /api/prospect-schedules/{id}/resume", "DELETE /api/prospect-schedules/{id}", "POST /api/dashboard/priority-tasks/batch-process"], emptySchema, "执行当前账号有权限的状态动作；服务端核验对象归属和可转换状态。");
+// 批次4: /api/wecom-command/* 与 /api/wecom/commands/* 契约（原 3 条）已随通信模块整体退出删除
 define("POST /api/tools/ocr/jobs/{id}/recognize", objectSchema([], { confidence: number({ minimum: 0, maximum: 100 }), company: string({ maxLength: 200 }), contact: string({ maxLength: 120 }), title: string({ maxLength: 120 }), email: string({ maxLength: 254 }), whatsapp: string({ maxLength: 60 }), wechat: string({ maxLength: 80 }), phone: string({ maxLength: 60 }), country: string({ maxLength: 80 }), city: string({ maxLength: 120 }) }), "保存名片 OCR 识别结果；仅写入真实识别或人工纠正的字段。");
 define("POST /api/tools/ocr/batches", objectSchema(["files"], { files: array(objectSchema(["name", "size", "mime"], { name: string({ minLength: 1, maxLength: 255 }), size: integer({ minimum: 1, maximum: 2097152 }), mime: oneOf("image/png", "image/jpeg", "image/webp") }), { minItems: 1, maxItems: 50 }) }), "为用户明确选择的名片图片建立批量 OCR 任务，单批最多 50 张。");
 defineMany(["DELETE /api/tools/ocr/batches/{batchId}", "DELETE /api/tools/ocr/jobs/{id}/image"], emptySchema, "删除本人 OCR 批次或任务图片，需要明确确认。");
@@ -1156,7 +1128,7 @@ define("POST /api/kb/training/candidates/review", objectSchema(["ids", "action"]
 }), "批量确认或丢弃训练候选；确认只代表「同意入池」，不等于发布。");
 define("POST /api/kb/training/candidates/publish", objectSchema(["ids"], {
   ids: array(string({ minLength: 1, maxLength: 64 }), { minItems: 1, maxItems: 20 })
-}), "把候选发布到 WhatsApp 插件的自动回复语料库，发布即刻影响对客回复，必须人工确认并逐条可撤回；无出处的候选会被服务端拒绝。跨账号共用不在这里：把知识库切公开、由对方启用即可（见 PUT /api/kb/training/knowledge-bases/defaults）。");
+}), "批次4: WhatsApp 插件已移除，发布动作不再向插件推送，仅保留候选在 CRM 侧的发布状态流转；必须人工确认并逐条可撤回；无出处的候选会被服务端拒绝。跨账号共用不在这里：把知识库切公开、由对方启用即可（见 PUT /api/kb/training/knowledge-bases/defaults）。");
 define("POST /api/kb/training/candidates/{id}/revoke", emptySchema, "撤回已发布的候选：插件侧置为已归档（保留留痕），CRM 状态退回已确认。");
 define("POST /api/kb/training/probe", objectSchema(["body"], {
   body: string({ minLength: 1, maxLength: 10000 }),
@@ -1167,12 +1139,12 @@ define("POST /api/kb/training/extract", emptySchema, "上传 PDF / DOCX / 文本
 define("POST /api/kb/training/runs/{id}/cancel", emptySchema, "请求取消正在运行的训练批次：当前在飞的模型调用结束后停止，已入池的候选保留、不回滚。");
 define("PUT /api/kb/training/knowledge-bases/defaults", objectSchema(["kbIds"], {
   kbIds: array(string({ minLength: 1, maxLength: 64 }), { maxItems: 200 })
-}), "设置本人账号的「默认知识库」多选清单，并同步到 WhatsApp 插件；清单决定出稿时读哪些语料，改动即刻影响对客回复。只能启用自己创建的或别人公开的知识库。");
+}), "设置本人账号的「默认知识库」多选清单（批次4: 插件已移除，不再向插件同步）；清单决定出稿时读哪些语料。只能启用自己创建的或别人公开的知识库。");
 define("PATCH /api/kb/training/knowledge-bases/{id}", objectSchema([], {
   name: string({ minLength: 1, maxLength: 200 }),
   visibility: oneOf("owner", "team")
 }), "修改自己的知识库：改名，或切换「私用（owner）/ 公开给团队（team）」。只有创建者可以修改；公开后同团队账号可勾选启用。");
-define("DELETE /api/kb/training/knowledge-bases/{id}", emptySchema, "删除自己创建的知识库：先把它在 WhatsApp 插件里的已发布语料归档下线，再删库；训练批次、候选与原文保留并解除归库，可重新发布到别的库。只有创建者能删，不可撤销，需要明确确认。");
+define("DELETE /api/kb/training/knowledge-bases/{id}", emptySchema, "删除自己创建的知识库（批次4: 插件已移除，不再向插件下发语料归档）；训练批次、候选与原文保留并解除归库，可重新发布到别的库。只有创建者能删，不可撤销，需要明确确认。");
 
 function normalizeTemplate(path: string) {
   return path.replace(/:([A-Za-z0-9_]+)/gu, "{$1}");
@@ -1192,7 +1164,7 @@ function entityForPath(path: string) {
 function refreshViewForPath(path: string) {
   const rules: Array<[string, string]> = [
     ["/api/customers", "customers"], ["/api/leads", "leads"], ["/api/deals", "pipeline"], ["/api/todos", "todos"],
-    ["/api/plan-", "plan"], ["/api/whatsapp", "whatsapp"], ["/api/reminders", "reminders"], ["/api/memos", "memos"],
+    ["/api/plan-", "plan"], ["/api/reminders", "reminders"], ["/api/memos", "memos"],
     ["/api/development-email", "development-email"], ["/api/trade-documents", "documents"], ["/api/prospect", "lead-finder"],
     ["/api/lead-finder", "lead-finder"], ["/api/reports", "reports"], ["/api/orders", "orders"]
   ];

@@ -320,12 +320,7 @@ async function main() {
   assert.equal(researchDone.steps.find((item) => item.id === researchStep.id)?.result?.score, 82);
   assert.deepEqual(researchDone.steps.find((item) => item.id === researchStep.id)?.result?.uiAction, { type: "open_research", entityType: "customer", entityId: currentCustomer.id });
 
-  const inboxRun = await createAgentPlan(fixture.store, admin, "查看 Communication 未读消息");
-  const inboxStep = inboxRun.steps.find((item) => item.tool === "communication.get_inbox")!;
-  const inboxDone = await executeAgentStep(fixture.store, admin, inboxRun.id, inboxStep.id, inboxStep.signature, false, {
-    getCommunicationInbox: async () => ({ count: 1, totalUnread: 2, connectedAccountCount: 1, conversations: [{ customerId: currentCustomer.id, customerCompany: currentCustomer.company }] })
-  });
-  assert.equal(inboxDone.steps.find((item) => item.id === inboxStep.id)?.result?.totalUnread, 2);
+  // 批次4: communication.get_inbox 工具已随通信模块整体退出，原收件箱用例删除
 
   const currentLead = fixture.store.leads.find((item) => item.ownerId === admin.id)
     || fixture.store.leads[0]!;

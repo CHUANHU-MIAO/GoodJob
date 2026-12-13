@@ -12,7 +12,6 @@ import { z } from "zod";
 import { EngineUnavailableError } from "./ai-engine-service.js";
 import { MysqlDataImportError } from "./mysql-data-import.js";
 import { registerSwagger } from "./swagger.js";
-import { registerCommunicationRoutes } from "./routes/communication.js";
 import { registerProspectListRoutes } from "./routes/prospect-list.js";
 import { registerSystemRoutes } from "./routes/system.js";
 import { registerMailRoutes } from "./routes/mail.js";
@@ -41,7 +40,7 @@ import { registerProspectingRoutes } from "./routes/prospecting.js";
 import { registerReportsRoutes } from "./routes/reports.js";
 import { registerNotifyRoutes } from "./routes/notify.js";
 
-registerCommunicationRoutes(app);
+// 批次4: 停止注册 registerCommunicationRoutes（routes/communication.ts 已删除，21号评估4.3批准整体退出），恢复方式见22号执行记录。
 registerProspectListRoutes(app);
 registerSystemRoutes(app);
 registerMailRoutes(app);

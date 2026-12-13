@@ -5,19 +5,7 @@ export default defineConfig({
   plugins: [react()],
   server: {
     proxy: {
-      "/whatsapp-plugin/api": {
-        target: "http://127.0.0.1:3100",
-        rewrite: (path) => path.replace(/^\/whatsapp-plugin\/api/u, "/api")
-      },
-      "/whatsapp-plugin/socket.io": {
-        target: "http://127.0.0.1:3100",
-        ws: true,
-        rewrite: (path) => path.replace(/^\/whatsapp-plugin\/socket\.io/u, "/socket.io")
-      },
-      "/whatsapp-plugin": {
-        target: "http://127.0.0.1:5193",
-        ws: true
-      },
+
       // 默认必须指向开发档 4190：这里原来是 4188（个人档）。
       // 后果是 vite dev 页面是新的、API 却打到个人档后端，一旦那边进程没跟着重启
       // 就会出现「界面画得出来、数据全加载失败」（订单页 404 就是这么来的），

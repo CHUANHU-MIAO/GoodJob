@@ -48,7 +48,7 @@ command -v bsdtar >/dev/null || die "构建机缺少 bsdtar"
 command -v zip >/dev/null || die "构建机缺少 zip"
 command -v rsync >/dev/null || die "构建机缺少 rsync"
 
-log "1/9 构建 CRM 与 Communication"
+log "1/9 构建 CRM"
 cd "$PROJECT_ROOT"
 npm run build
 
@@ -57,20 +57,16 @@ rm -rf "$BUILD_ROOT"
 mkdir -p "$APP_ROOT" "$RUNTIME_ROOT" "$DIST_DIR" "$CACHE_ROOT"
 STAGING_DEPS="$BUILD_ROOT/production-dependencies"
 mkdir -p "$STAGING_DEPS"
-node - "$PROJECT_ROOT/backend/package.json" "$PROJECT_ROOT/whatsapp-plugin/package.json" "$STAGING_DEPS/package.json" <<'NODE'
+node - "$PROJECT_ROOT/backend/package.json" "$STAGING_DEPS/package.json" <<'NODE'
+// 批次4: whatsapp-plugin 运行依赖合并逻辑已随 WhatsApp 整体移除删除（21号评估4.1批准）
 const fs = require("node:fs");
-const [backendPath, communicationPath, targetPath] = process.argv.slice(2);
+const [backendPath, targetPath] = process.argv.slice(2);
 const backend = JSON.parse(fs.readFileSync(backendPath, "utf8"));
-const communication = JSON.parse(fs.readFileSync(communicationPath, "utf8"));
-const communicationServerDependencies = { ...communication.dependencies };
-for (const name of ["@electric-sql/pglite", "@tanstack/react-query", "lucide-react", "pg", "react", "react-dom", "socket.io-client"]) {
-  delete communicationServerDependencies[name];
-}
 fs.writeFileSync(targetPath, JSON.stringify({
   name: "goodjob-windows-runtime-dependencies",
   version: "1.0.0",
   private: true,
-  dependencies: { ...backend.dependencies, ...communicationServerDependencies }
+  dependencies: { ...backend.dependencies }
 }, null, 2));
 NODE
 (
@@ -79,14 +75,11 @@ NODE
 )
 
 log "3/9 组装仅运行所需应用文件"
-mkdir -p "$APP_ROOT/backend/dist" "$APP_ROOT/frontend/dist" "$APP_ROOT/communication/dist" "$APP_ROOT/communication/dist-server"
+mkdir -p "$APP_ROOT/backend/dist" "$APP_ROOT/frontend/dist"
 copy_tree "$PROJECT_ROOT/backend/dist" "$APP_ROOT/backend/dist"
 copy_tree "$PROJECT_ROOT/frontend/dist" "$APP_ROOT/frontend/dist"
-copy_tree "$PROJECT_ROOT/whatsapp-plugin/dist" "$APP_ROOT/communication/dist"
-copy_tree "$PROJECT_ROOT/whatsapp-plugin/dist-server" "$APP_ROOT/communication/dist-server"
 copy_tree "$STAGING_DEPS/node_modules" "$APP_ROOT/node_modules"
-find "$APP_ROOT/backend/dist" "$APP_ROOT/communication/dist-server" -type f \( -name '*-test.js' -o -name '*.test.js' -o -name '*.spec.js' \) -delete
-rm -f "$APP_ROOT/communication/dist-server/server/scripts/migrate-postgres-to-mysql.js"
+find "$APP_ROOT/backend/dist" -type f \( -name '*-test.js' -o -name '*.test.js' -o -name '*.spec.js' \) -delete
 [[ -d "$PROJECT_ROOT/agent-skills" ]] && copy_tree "$PROJECT_ROOT/agent-skills" "$APP_ROOT/agent-skills"
 [[ -d "$PROJECT_ROOT/agent-knowledge" ]] && copy_tree "$PROJECT_ROOT/agent-knowledge" "$APP_ROOT/agent-knowledge"
 cp "$PROJECT_ROOT/LICENSE" "$PROJECT_ROOT/NOTICE" "$PROJECT_ROOT/THIRD_PARTY_NOTICES.md" "$APP_ROOT/"
@@ -185,16 +178,14 @@ log "8/9 生成逐文件完整性清单并做黑名单审计"
   cd "$APP_ROOT"
   find . -type f ! -name 'PACKAGE-MANIFEST.sha256' -print0 | LC_ALL=C sort -z | xargs -0 shasum -a 256 | sed 's#  \./#  #' > PACKAGE-MANIFEST.sha256
 )
-if find "$APP_ROOT" \( -path '*/.git*' -o -path '*/.svn*' -o -path "$APP_ROOT/backend/src/*" -o -path "$APP_ROOT/frontend/src/*" -o -path "$APP_ROOT/communication/src/*" -o -name '*.env*' -o -name '*.sql' -o -name '*.log' \) -print | grep -q .; then
-  find "$APP_ROOT" \( -path '*/.git*' -o -path '*/.svn*' -o -path "$APP_ROOT/backend/src/*" -o -path "$APP_ROOT/frontend/src/*" -o -path "$APP_ROOT/communication/src/*" -o -name '*.env*' -o -name '*.sql' -o -name '*.log' \) -print
+if find "$APP_ROOT" \( -path '*/.git*' -o -path '*/.svn*' -o -path "$APP_ROOT/backend/src/*" -o -path "$APP_ROOT/frontend/src/*" -o -name '*.env*' -o -name '*.sql' -o -name '*.log' \) -print | grep -q .; then
+  find "$APP_ROOT" \( -path '*/.git*' -o -path '*/.svn*' -o -path "$APP_ROOT/backend/src/*" -o -path "$APP_ROOT/frontend/src/*" -o -name '*.env*' -o -name '*.sql' -o -name '*.log' \) -print
   die "包内出现禁止文件"
 fi
 for required in \
   "$APP_ROOT/backend/dist/server.js" \
   "$APP_ROOT/backend/dist/migrate-mysql.js" \
   "$APP_ROOT/frontend/dist/index.html" \
-  "$APP_ROOT/communication/dist/index.html" \
-  "$APP_ROOT/communication/dist-server/server/index.js" \
   "$RUNTIME_ROOT/node/node.exe" \
   "$RUNTIME_ROOT/mariadb/bin/mariadbd.exe" \
   "$RUNTIME_ROOT/mariadb/bin/mariadb.exe" \

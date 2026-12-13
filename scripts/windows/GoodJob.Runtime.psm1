@@ -463,8 +463,7 @@ function Set-GoodJobRuntimeEnvironment {
         SESSION_COOKIE_SECURE = "false"; ENABLE_API_DOCS = "false"; PROSPECT_WORKER_ENABLED = "false"
         PROSPECT_QUEUE_REQUIRED = "false"; DATABASE_URL = $databaseUrl; MYSQL_URL = $databaseUrl
         FRONTEND_DIST = (Join-Path $AppDirectory "frontend\dist")
-        COMMUNICATION_FRONTEND_DIST = (Join-Path $AppDirectory "communication\dist")
-        COMMUNICATION_API_ORIGIN = "http://127.0.0.1:$($Context.CommunicationPort)"
+        # 批次4: COMMUNICATION_FRONTEND_DIST / COMMUNICATION_API_ORIGIN 已随 WhatsApp 插件移除删除（21号评估4.1批准）
         AGENT_SKILLS_DIR = (Join-Path $AppDirectory "agent-skills")
         AGENT_KNOWLEDGE_DIR = (Join-Path $AppDirectory "agent-knowledge")
         GOODJOB_DATA_DIR = $Context.DataRoot; GOODJOB_APP_DIR = $AppDirectory

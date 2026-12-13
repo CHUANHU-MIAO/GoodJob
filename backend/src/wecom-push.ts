@@ -55,6 +55,10 @@ export interface WecomPushLogEntry {
   message: string;
 }
 
+// 批次2：social/lead-ads 路由删除后，leadAds 推送规则成为死开关（无事件源，恒不触发，保留无害）。
+// 批次4：routes/communication.ts、wecom-command-gateway.ts、whatsapp-service.ts 已随通信模块整体退出删除
+//（21号评估4.1/4.3批准），本文件仍被 inbound-mail-watcher.ts、routes/mail.ts、routes/outreach.ts、routes/notify.ts
+// 引用而保留；恢复方式见 22 号执行记录。
 export const DEFAULT_WECOM_RULES: WecomPushRules = {
   emailOpened: true,
   emailReopened: false,
