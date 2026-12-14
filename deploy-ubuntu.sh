@@ -479,6 +479,8 @@ runuser -u "$APP_USER" -- env HOME="/var/lib/$APP_USER" \
 log "5/9 构建后端和前端"
 runuser -u "$APP_USER" -- env HOME="/var/lib/$APP_USER" \
   npm run build --prefix "$RELEASE_DIR"
+# nginx(www-data) 需要读取前端静态资源：放宽 dist 目录与文件的 other 权限
+chmod -R a+rX "$RELEASE_DIR/frontend/dist"
 [[ -f "$RELEASE_DIR/backend/dist/server.js" ]] || die "后端构建产物不存在"
 [[ -f "$RELEASE_DIR/backend/dist/migrate-mysql.js" ]] || die "MySQL 增量迁移程序不存在"
 [[ -f "$RELEASE_DIR/frontend/dist/index.html" ]] || die "前端构建产物不存在"
