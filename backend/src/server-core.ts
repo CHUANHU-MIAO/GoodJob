@@ -206,6 +206,14 @@ import "./prospect-outreach.js"; // 保持模块加载顺序与拆分前一致
 import { migrateProspectFollowUpTodos, recordProspectTouchpoint } from "./prospect-outreach.js";
 import "./email-tracking.js"; // 保持模块加载顺序与拆分前一致
 import { buildOutboundMessageId, buildTrackedEmailHtml, buildTrackedHtmlBody, normalizeMessageIdValue, setEmailTrackingRuntimeBaseUrl, validateEmailTrackingSecurity } from "./email-tracking.js";
+// 24 号 §6.1 约束 4：三入口治理——受控邮件出口网关（审批/限额/回执/审计/成本归集）
+import {
+  outboundMailGatewayPostSend,
+  outboundMailGatewayPreSend,
+  outboundMailGatewayRecordQueued,
+  type OutboundMailEntry,
+  type OutboundMailGatewayContext
+} from "./opc/outbound-mail-gateway.js";
 import "./app-settings.js"; // 保持模块加载顺序与拆分前一致
 import { EMAIL_TRACKING_BASE_URL_KEY, getAppSetting } from "./app-settings.js";
 import { loadDeploySecrets } from "./deploy-config.js";
@@ -897,94 +905,119 @@ function validateOutboundEmailConfiguration(user: ReturnType<typeof getStore>["u
   return { smtpPort, smtpSecure };
 }
 
-export async function sendOutboundEmail(user: ReturnType<typeof getStore>["users"][number], payload: { to: string; cc?: string; bcc?: string; subject: string; body: string; html?: string; attachments?: Array<{ filename: string; content: Buffer; contentType?: string; cid?: string }>; messageId?: string; inReplyTo?: string; references?: string; appendOptOut?: boolean; htmlAlways?: boolean }) {
+export async function sendOutboundEmail(user: ReturnType<typeof getStore>["users"][number], payload: { to: string; cc?: string; bcc?: string; subject: string; body: string; html?: string; attachments?: Array<{ filename: string; content: Buffer; contentType?: string; cid?: string }>; messageId?: string; inReplyTo?: string; references?: string; appendOptOut?: boolean; htmlAlways?: boolean }, options?: { skipOutboundMailGateway?: boolean }) {
   outboundEmailDispatchObserver?.({
     userId: user.id,
     to: payload.to,
     subject: payload.subject
   });
   const { smtpPort, smtpSecure } = validateOutboundEmailConfiguration(user);
-  const streamTransport = ["test", "e2e"].includes(process.env.NODE_ENV || "");
-  const transport = streamTransport
-    ? nodemailer.createTransport({ streamTransport: true, newline: "unix", buffer: true })
-    : nodemailer.createTransport({
-      host: user.smtpHost,
-      port: smtpPort,
-      secure: smtpSecure,
-      auth: {
-        user: user.smtpUser,
-        pass: user.smtpPassword
-      }
-    });
-  const messageId = payload.messageId || buildOutboundMessageId();
-  // 退订提示是「营销群发」的合规尾缀；邮件中心手工写信走 appendOptOut:false，别给客户添堵。
-  const appendOptOut = payload.appendOptOut !== false && process.env.OUTBOUND_EMAIL_APPEND_OPTOUT !== "false";
-  const optOutBody = appendOptOut
-    ? `${payload.body.trim()}\n\nIf you prefer not to receive further emails, reply with "unsubscribe".`
-    : payload.body;
-  // htmlAlways（邮件中心手工写信）：没开追踪也要带 HTML 版式，所见即所得；
-  // 群发管线维持原样（开了追踪才有 HTML），避免影响投递习惯。
-  // 富文本正文（payload.html）走 buildTrackedHtmlBody：同样的链接改写 + 像素 + 版式包装。
-  const tracked = payload.html
-    ? buildTrackedHtmlBody(payload.html, messageId, { trackingOptional: payload.htmlAlways === true })
-    : buildTrackedEmailHtml(optOutBody, messageId, { trackingOptional: payload.htmlAlways === true });
-  const mailOptions = {
-    messageId,
-    from: `"${user.emailSenderName || user.name}" <${user.outboundEmail}>`,
-    replyTo: user.outboundEmail,
-    to: payload.to,
-    ...(payload.cc ? { cc: payload.cc } : {}),
-    ...(payload.bcc ? { bcc: payload.bcc } : {}),
-    subject: payload.subject,
-    text: optOutBody,
-    // 会话线程头：回复/转发时带上，邮件客户端才能把这封信归进原会话
-    ...(payload.inReplyTo ? { inReplyTo: payload.inReplyTo } : {}),
-    ...(payload.references ? { references: payload.references } : {}),
-    ...(payload.attachments?.length ? { attachments: payload.attachments } : {}),
-    headers: {
-      "List-Unsubscribe": `<mailto:${user.outboundEmail}?subject=unsubscribe>`
-    },
-    // DKIM 签名（可选）：在编译阶段由 nodemailer 生成 DKIM-Signature 头，
-    // streamTransport 编译出的原文与最终投递的 raw 逐字节一致，签名随之生效。
-    ...(user.dkimDomain && user.dkimSelector && user.dkimPrivateKey ? {
-      dkim: {
-        domainName: user.dkimDomain,
-        keySelector: user.dkimSelector,
-        privateKey: user.dkimPrivateKey
-      }
-    } : {}),
-    ...(tracked ? { html: tracked.html } : {})
+  // 网关挂点（约束 4）：默认关闭时旁路，签名与行为不变；治理开启时 pre-send 检查链
+  // （审批闸门 → 限额）先跑，发送终态回执/审计/成本归集由 post-send 记录链统一落账。
+  const gatewayContext: OutboundMailGatewayContext = {
+    entry: "sendOutboundEmail",
+    source: "",
+    ownerId: user.id,
+    teamId: user.teamId,
+    senderEmail: user.outboundEmail || "",
+    recipient: payload.to,
+    subject: payload.subject
   };
-  /**
-   * 自己编译原始 MIME 再投递，有两个原因：
-   * 1) 归档到「已发送」需要**完整原文**，而 SMTP 模式下发完就取不到了；
-   * 2) 保证「投出去的」与「留在已发送里的」是逐字节同一封。
-   * （用内存流 transport 编译：这是 nodemailer 的公开 API，不必去碰它的内部子路径。）
-   */
-  const raw = streamTransport
-    ? null
-    : await compileOutboundRawMessage(mailOptions);
-  const info = raw
-    ? await transport.sendMail({
-      envelope: { from: user.outboundEmail, to: [payload.to, payload.cc, payload.bcc].filter(Boolean).join(",") },
-      raw
-    })
-    : await transport.sendMail(mailOptions);
-  /**
-   * 把副本写进发件账号的「已发送」。
-   * 腾讯企业邮等在网页端未勾选「保存已发送至服务器」时，SMTP 投递的邮件不会出现在
-   * 用户邮箱的「已发送」里（用户会以为信没发出去）。这里由 CRM 补上这一步。
-   * best-effort：失败只记一行日志，**绝不改变「信已发出」这个既成事实**。
-   */
-  if (raw) {
-    const archive = await archiveMessageToSentFolder(user, raw, { date: new Date() });
-    if (!archive.ok && !archive.skipped) {
-      console.warn(`[outbound-email] 归档到已发送失败（不影响本次发送）：${archive.error || "未知原因"}`);
+  const gatewaySkip = options?.skipOutboundMailGateway === true;
+  if (!gatewaySkip) await outboundMailGatewayPreSend(gatewayContext);
+  try {
+    const streamTransport = ["test", "e2e"].includes(process.env.NODE_ENV || "");
+    const transport = streamTransport
+      ? nodemailer.createTransport({ streamTransport: true, newline: "unix", buffer: true })
+      : nodemailer.createTransport({
+        host: user.smtpHost,
+        port: smtpPort,
+        secure: smtpSecure,
+        auth: {
+          user: user.smtpUser,
+          pass: user.smtpPassword
+        }
+      });
+    const messageId = payload.messageId || buildOutboundMessageId();
+    // 退订提示是「营销群发」的合规尾缀；邮件中心手工写信走 appendOptOut:false，别给客户添堵。
+    const appendOptOut = payload.appendOptOut !== false && process.env.OUTBOUND_EMAIL_APPEND_OPTOUT !== "false";
+    const optOutBody = appendOptOut
+      ? `${payload.body.trim()}\n\nIf you prefer not to receive further emails, reply with "unsubscribe".`
+      : payload.body;
+    // htmlAlways（邮件中心手工写信）：没开追踪也要带 HTML 版式，所见即所得；
+    // 群发管线维持原样（开了追踪才有 HTML），避免影响投递习惯。
+    // 富文本正文（payload.html）走 buildTrackedHtmlBody：同样的链接改写 + 像素 + 版式包装。
+    const tracked = payload.html
+      ? buildTrackedHtmlBody(payload.html, messageId, { trackingOptional: payload.htmlAlways === true })
+      : buildTrackedEmailHtml(optOutBody, messageId, { trackingOptional: payload.htmlAlways === true });
+    const mailOptions = {
+      messageId,
+      from: `"${user.emailSenderName || user.name}" <${user.outboundEmail}>`,
+      replyTo: user.outboundEmail,
+      to: payload.to,
+      ...(payload.cc ? { cc: payload.cc } : {}),
+      ...(payload.bcc ? { bcc: payload.bcc } : {}),
+      subject: payload.subject,
+      text: optOutBody,
+      // 会话线程头：回复/转发时带上，邮件客户端才能把这封信归进原会话
+      ...(payload.inReplyTo ? { inReplyTo: payload.inReplyTo } : {}),
+      ...(payload.references ? { references: payload.references } : {}),
+      ...(payload.attachments?.length ? { attachments: payload.attachments } : {}),
+      headers: {
+        "List-Unsubscribe": `<mailto:${user.outboundEmail}?subject=unsubscribe>`
+      },
+      // DKIM 签名（可选）：在编译阶段由 nodemailer 生成 DKIM-Signature 头，
+      // streamTransport 编译出的原文与最终投递的 raw 逐字节一致，签名随之生效。
+      ...(user.dkimDomain && user.dkimSelector && user.dkimPrivateKey ? {
+        dkim: {
+          domainName: user.dkimDomain,
+          keySelector: user.dkimSelector,
+          privateKey: user.dkimPrivateKey
+        }
+      } : {}),
+      ...(tracked ? { html: tracked.html } : {})
+    };
+    /**
+     * 自己编译原始 MIME 再投递，有两个原因：
+     * 1) 归档到「已发送」需要**完整原文**，而 SMTP 模式下发完就取不到了；
+     * 2) 保证「投出去的」与「留在已发送里的」是逐字节同一封。
+     * （用内存流 transport 编译：这是 nodemailer 的公开 API，不必去碰它的内部子路径。）
+     */
+    const raw = streamTransport
+      ? null
+      : await compileOutboundRawMessage(mailOptions);
+    const info = raw
+      ? await transport.sendMail({
+        envelope: { from: user.outboundEmail, to: [payload.to, payload.cc, payload.bcc].filter(Boolean).join(",") },
+        raw
+      })
+      : await transport.sendMail(mailOptions);
+    /**
+     * 把副本写进发件账号的「已发送」。
+     * 腾讯企业邮等在网页端未勾选「保存已发送至服务器」时，SMTP 投递的邮件不会出现在
+     * 用户邮箱的「已发送」里（用户会以为信没发出去）。这里由 CRM 补上这一步。
+     * best-effort：失败只记一行日志，**绝不改变「信已发出」这个既成事实**。
+     */
+    if (raw) {
+      const archive = await archiveMessageToSentFolder(user, raw, { date: new Date() });
+      if (!archive.ok && !archive.skipped) {
+        console.warn(`[outbound-email] 归档到已发送失败（不影响本次发送）：${archive.error || "未知原因"}`);
+      }
     }
+    // 必须回我们自己写进邮件头的 messageId：raw 模式下 nodemailer 会按 transport 名另造一个
+    // info.messageId（如 <xxx@local.test>），与追踪像素里的 token 不是同一个 → 打开事件匹配不到台账。
+    if (!gatewaySkip) outboundMailGatewayPostSend(gatewayContext, { status: "sent", messageId });
+    return { ...info, messageId };
+  } catch (error) {
+    if (!gatewaySkip) {
+      outboundMailGatewayPostSend(gatewayContext, {
+        status: "failed",
+        messageId: payload.messageId || "",
+        error: error instanceof Error ? error.message : String(error)
+      });
+    }
+    throw error;
   }
-  // 必须回我们自己写进邮件头的 messageId：raw 模式下 nodemailer 会按 transport 名另造一个
-  // info.messageId（如 <xxx@local.test>），与追踪像素里的 token 不是同一个 → 打开事件匹配不到台账。
-  return { ...info, messageId };
 }
 
 /** 用内存流 transport 把一封邮件编译成原始 MIME（不产生任何网络请求）。 */
@@ -1155,6 +1188,8 @@ export async function dispatchOutboundEmail(
     sequenceId?: string;
     executionId?: string;
     messageId?: string;
+    /** 网关审计用的入口标识（可选；sendProspectBatchEmail 传入自身入口名，缺省按本入口计） */
+    entry?: OutboundMailEntry;
   }
 ) {
   validateOutboundEmailConfiguration(user);
@@ -1182,6 +1217,20 @@ export async function dispatchOutboundEmail(
       "OUTBOUND_EMAIL_DISPATCH_UNCERTAIN"
     );
   }
+  // 网关挂点（约束 4）：幂等去重之后、进保护检查之前，跑 pre-send 检查链
+  // （审批闸门 → 限额）。治理关闭时旁路；sendProspectBatchEmail 经由本入口
+  // 委托网关，entry 标识保留其自身入口名用于审计/成本归集。
+  const gatewayContext: OutboundMailGatewayContext = {
+    entry: input.entry ?? "dispatchOutboundEmail",
+    source: input.source,
+    ownerId: user.id,
+    teamId: user.teamId,
+    senderEmail: user.outboundEmail || "",
+    recipient: input.to,
+    subject: input.subject,
+    requestId
+  };
+  await outboundMailGatewayPreSend(gatewayContext);
   if (process.env.OUTBOUND_EMAIL_REQUIRE_DNS_AUTH === "true"
     && !["test", "e2e"].includes(process.env.NODE_ENV || "")) {
     const authentication = await emailDomainAuthentication(user);
@@ -1210,22 +1259,29 @@ export async function dispatchOutboundEmail(
     sentAt: createdAt
   })!;
   await store.persist();
+  outboundMailGatewayRecordQueued(gatewayContext, log.messageId);
   try {
     await sendOutboundEmail(user, {
       to: input.to,
       subject: input.subject,
       body: input.body,
       messageId: `<${log.messageId}>`
-    });
+    }, { skipOutboundMailGateway: true });
     log.dispatchStatus = "sent";
     log.dispatchError = "";
     log.sentAt = new Date().toISOString();
     await store.persist();
+    outboundMailGatewayPostSend(gatewayContext, { status: "sent", messageId: log.messageId });
     return { log, replayed: false };
   } catch (error) {
     log.dispatchStatus = "uncertain";
     log.dispatchError = outboundEmailError(error, user).slice(0, 1000);
     await store.persist().catch(() => undefined);
+    outboundMailGatewayPostSend(gatewayContext, {
+      status: "failed",
+      messageId: log.messageId,
+      error: error instanceof Error ? error.message : String(error)
+    });
     throw error;
   }
 }
@@ -1289,7 +1345,8 @@ export async function sendProspectBatchEmail(
     to: eligibility.recipient,
     subject,
     body,
-    source: "prospect_batch_send"
+    source: "prospect_batch_send",
+    entry: "sendProspectBatchEmail"
   });
   const sentAt = dispatch.log.sentAt;
   owner.lastDevelopmentEmailAt = sentAt;

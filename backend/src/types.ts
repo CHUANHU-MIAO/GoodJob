@@ -172,6 +172,8 @@ export interface AgentTriggerEventRecord {
 }
 
 export type AgentModelCallPurpose = "planning" | "evaluation";
+// T16 真实 usage 采集（24 号 §6.1 约束 3）：provider 响应携带 usage 时为 "provider"，否则回退估算 "estimated"。
+export type AgentModelUsageSource = "provider" | "estimated";
 export interface AgentModelCallRecord {
   id: string;
   runId: string;
@@ -189,6 +191,12 @@ export interface AgentModelCallRecord {
   latencyMs: number;
   error: string;
   createdAt: string;
+  // —— T16 真实 usage 采集扩展字段（可选，向后兼容；MySQL 持久化列草案见 docs/goodjob-assessment/32-t16-usage-capture.md，本阶段不做 DDL）——
+  usageSource?: AgentModelUsageSource;
+  totalTokens?: number;
+  // 归因维度预留位（约束 3：哪个 Agent 发起 / 哪个 Mission 使用）；调用方暂未透传时为空串并登记在 32 号文档。
+  agentId?: string;
+  missionId?: string;
 }
 
 export interface AgentEvaluationRunRecord {

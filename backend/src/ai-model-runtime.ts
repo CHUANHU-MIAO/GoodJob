@@ -14,6 +14,56 @@ import type { AiModelConfig } from "./types.js";
 
 export const AI_MODEL_TIMEOUT_MS = 120_000;
 
+/**
+ * 真实 Provider usage（T16 Cost Ledger 采集地基，24 号 §6.1 约束 3）。
+ * 由各 provider 响应中的 usage 字段归一化而来；仅采集原始 token 数，不做金额换算。
+ */
+export interface AiProviderUsage {
+  promptTokens: number;
+  completionTokens: number;
+  totalTokens: number;
+}
+
+export type AiProviderUsageHandler = (usage: AiProviderUsage | null) => void;
+
+function usageNumber(value: unknown) {
+  const parsed = Number(value);
+  return Number.isFinite(parsed) && parsed >= 0 ? Math.round(parsed) : 0;
+}
+
+// OpenAI Chat Completions：usage.prompt_tokens / completion_tokens / total_tokens；
+// OpenAI Responses API（/responses）：usage.input_tokens / output_tokens / total_tokens。
+export function openAiCompatibleUsage(data: unknown): AiProviderUsage | null {
+  const usage = (data as { usage?: Record<string, unknown> } | null)?.usage;
+  if (!usage || typeof usage !== "object") return null;
+  const promptTokens = usageNumber(usage.prompt_tokens ?? usage.input_tokens);
+  const completionTokens = usageNumber(usage.completion_tokens ?? usage.output_tokens);
+  const totalTokens = usageNumber(usage.total_tokens) || promptTokens + completionTokens;
+  if (!promptTokens && !completionTokens && !totalTokens) return null;
+  return { promptTokens, completionTokens, totalTokens };
+}
+
+// Anthropic Messages API：usage.input_tokens / output_tokens（cache 命中等细分字段本阶段不拆）。
+export function anthropicUsage(data: unknown): AiProviderUsage | null {
+  const usage = (data as { usage?: Record<string, unknown> } | null)?.usage;
+  if (!usage || typeof usage !== "object") return null;
+  const promptTokens = usageNumber(usage.input_tokens);
+  const completionTokens = usageNumber(usage.output_tokens);
+  if (!promptTokens && !completionTokens) return null;
+  return { promptTokens, completionTokens, totalTokens: promptTokens + completionTokens };
+}
+
+// Gemini generateContent：usageMetadata.promptTokenCount / candidatesTokenCount / totalTokenCount。
+export function geminiUsage(data: unknown): AiProviderUsage | null {
+  const usage = (data as { usageMetadata?: Record<string, unknown> } | null)?.usageMetadata;
+  if (!usage || typeof usage !== "object") return null;
+  const promptTokens = usageNumber(usage.promptTokenCount);
+  const completionTokens = usageNumber(usage.candidatesTokenCount);
+  const totalTokens = usageNumber(usage.totalTokenCount) || promptTokens + completionTokens;
+  if (!promptTokens && !completionTokens && !totalTokens) return null;
+  return { promptTokens, completionTokens, totalTokens };
+}
+
 function sanitizedAiErrorText(value: unknown) {
   return String(value || "")
     .replace(/<[^>]+>/gu, " ")
@@ -95,7 +145,9 @@ export async function callAiModel(
     url: string,
     init?: RequestInit
   ) => Promise<globalThis.Response>,
-  timeoutMs = AI_MODEL_TIMEOUT_MS
+  timeoutMs = AI_MODEL_TIMEOUT_MS,
+  // T16 真实 usage 采集口：响应处理层读出 provider usage 后经此回调透传，不改变既有返回值与执行逻辑。
+  onUsage?: AiProviderUsageHandler
 ) {
   const protocol = config.protocol || "openai-compatible";
   const endpointBase = config.baseUrl.replace(/\/+$/, "");
@@ -134,12 +186,14 @@ export async function callAiModel(
       });
       const data = await readAiJson<{
         content?: Array<{ type?: string; text?: string }>;
+        usage?: Record<string, unknown>;
       }>(response);
       const content = data.content
         ?.map((item) => item.text || "")
         .join("\n")
         .trim() || "";
       if (!content) throw aiResponseInvalid("AI 模型返回为空，请检查模型是否支持当前对话协议");
+      onUsage?.(anthropicUsage(data));
       return content;
     }
     if (protocol === "gemini") {
@@ -172,12 +226,14 @@ export async function callAiModel(
         candidates?: Array<{
           content?: { parts?: Array<{ text?: string }> };
         }>;
+        usageMetadata?: Record<string, unknown>;
       }>(response);
       const content = data.candidates?.[0]?.content?.parts
         ?.map((item) => item.text || "")
         .join("\n")
         .trim() || "";
       if (!content) throw aiResponseInvalid("AI 模型返回为空，请检查 Gemini 协议和模型名称");
+      onUsage?.(geminiUsage(data));
       return content;
     }
     const systemPrompt =
@@ -204,6 +260,7 @@ export async function callAiModel(
       }>;
       output_text?: string;
       response?: string | CompatibleContentPart[] | CompatibleContentPart;
+      usage?: Record<string, unknown>;
     };
     const contentText = (value: unknown): string => {
       if (Array.isArray(value)) return value.map((item) => contentText(item)).filter(Boolean).join("\n");
@@ -274,6 +331,7 @@ export async function callAiModel(
       const fields = Object.keys(data.choices?.[0]?.message || {}).slice(0, 8).join(",") || "none";
       throw aiResponseInvalid(`AI 模型在一次修复重试后仍未返回可用内容（finish_reason=${finishReason}，message_fields=${fields}${refusal ? `，refusal=${refusal.slice(0, 120)}` : ""}）；运行时将改用确定性证据和基础执行继续处理`);
     }
+    onUsage?.(openAiCompatibleUsage(data));
     return content;
   } catch (error) {
     throw withFriendlyAiTimeout(error, effectiveTimeoutMs);
@@ -301,7 +359,8 @@ export async function callAiModelWithWebSearch(
   prompt: string,
   maxInputChars = 12_000,
   fetcher?: (url: string, init?: RequestInit) => Promise<globalThis.Response>,
-  timeoutMs = 90_000
+  timeoutMs = 90_000,
+  onUsage?: AiProviderUsageHandler
 ): Promise<AiWebSearchResult> {
   if ((config.protocol || "openai-compatible") !== "openai-compatible") {
     throw new ProviderContractError({
@@ -364,6 +423,7 @@ export async function callAiModelWithWebSearch(
           }>;
         }>;
       }>;
+      usage?: Record<string, unknown>;
     }>(response);
     const output = data.output || [];
     const textParts = output
@@ -395,6 +455,7 @@ export async function callAiModelWithWebSearch(
       .filter(Boolean))];
     const usedSearch = output.some((item) => item.type === "web_search_call");
     if (!content) throw aiResponseInvalid("联网模型没有返回可用内容");
+    onUsage?.(openAiCompatibleUsage(data));
     return { content, citations, queries, usedSearch };
   } catch (error) {
     throw withFriendlyAiTimeout(error, webSearchTimeoutMs);

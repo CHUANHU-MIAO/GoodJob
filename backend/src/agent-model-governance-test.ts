@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { agentModelCandidates, agentModelMetrics, callGovernedAgentModel, runAgentEvaluationSuite } from "./agent-model-governance.js";
+import { agentModelCandidates, agentModelMetrics, agentUsageLedgerFeed, callGovernedAgentModel, runAgentEvaluationSuite } from "./agent-model-governance.js";
 import { AgentBackgroundRunner, createAgentPlan, getAgentRun } from "./ai-agent.js";
 import { memoryStore, type CrmStore } from "./store.js";
 import type { AiModelConfig } from "./types.js";
@@ -46,7 +46,7 @@ async function main() {
     fetcher: async (url) => {
       requested.push(url);
       if (url.includes("model-primary")) return new Response(JSON.stringify({ error: { message: "primary unavailable" } }), { status: 503, headers: { "content-type": "application/json" } });
-      return new Response(JSON.stringify({ choices: [{ message: { content: "{\"ok\":true}" } }] }), { status: 200, headers: { "content-type": "application/json" } });
+      return new Response(JSON.stringify({ choices: [{ message: { content: "{\"ok\":true}" } }], usage: { prompt_tokens: 123, completion_tokens: 45, total_tokens: 168 } }), { status: 200, headers: { "content-type": "application/json" } });
     }
   });
   assert.equal(content, "{\"ok\":true}");
@@ -57,12 +57,77 @@ async function main() {
   assert.equal(store.agentModelCalls[1]?.success, false);
   assert.ok(store.agentModelCalls[0]!.inputTokens > 0);
   assert.ok(store.agentModelCalls[0]!.estimatedCostUsd > 0);
+  assert.equal(store.agentModelCalls[0]!.usageSource, "provider");
+  assert.equal(store.agentModelCalls[0]!.inputTokens, 123);
+  assert.equal(store.agentModelCalls[0]!.outputTokens, 45);
+  assert.equal(store.agentModelCalls[0]!.totalTokens, 168);
+  assert.equal(store.agentModelCalls[0]!.agentId, "");
+  assert.equal(store.agentModelCalls[0]!.missionId, "");
+  assert.equal(store.agentModelCalls[1]!.usageSource, "estimated");
 
   const metrics = agentModelMetrics(store, actor);
   assert.equal(metrics.last24Hours.calls, 2);
   assert.equal(metrics.last24Hours.successes, 1);
   assert.equal(metrics.last24Hours.fallbackCalls, 1);
+  assert.equal(metrics.last24Hours.providerUsageCalls, 1);
   assert.equal(agentModelMetrics(store, other).last24Hours.calls, 0);
+
+  const estimateStore = isolatedStore();
+  const estimateActor = estimateStore.users.find((item) => item.id === actor.id)!;
+  const estimateConfig = config("model-estimate", "estimate-model", "2026-07-20T02:00:00.000Z");
+  estimateStore.aiModelConfigs = [estimateConfig];
+  const estimateContent = await callGovernedAgentModel({
+    store: estimateStore,
+    actor: estimateActor,
+    runId: "usage-estimate-test",
+    purpose: "planning",
+    preferred: estimateConfig,
+    prompt: "只返回 JSON",
+    maxInputChars: 2_000,
+    fetcher: async () => new Response(JSON.stringify({ choices: [{ message: { content: "ok" } }] }), { status: 200, headers: { "content-type": "application/json" } })
+  });
+  assert.equal(estimateContent, "ok");
+  const estimateRecord = estimateStore.agentModelCalls[0]!;
+  assert.equal(estimateRecord.usageSource, "estimated");
+  assert.ok(estimateRecord.inputTokens > 0);
+  assert.ok(estimateRecord.outputTokens > 0);
+  assert.equal(estimateRecord.totalTokens, estimateRecord.inputTokens + estimateRecord.outputTokens);
+  assert.equal(estimateRecord.agentId, "");
+  assert.equal(estimateRecord.missionId, "");
+
+  const anthropicStore = isolatedStore();
+  const anthropicActor = anthropicStore.users.find((item) => item.id === actor.id)!;
+  const anthropicConfig: AiModelConfig = { ...config("model-anthropic", "claude-test", "2026-07-20T02:00:00.000Z"), provider: "anthropic", protocol: "anthropic" };
+  anthropicStore.aiModelConfigs = [anthropicConfig];
+  const anthropicContent = await callGovernedAgentModel({
+    store: anthropicStore,
+    actor: anthropicActor,
+    runId: "usage-anthropic-test",
+    purpose: "planning",
+    preferred: anthropicConfig,
+    prompt: "只返回 JSON",
+    maxInputChars: 2_000,
+    agentId: "agt_demo",
+    missionId: "mis_demo",
+    fetcher: async () => new Response(JSON.stringify({ content: [{ type: "text", text: "ok" }], usage: { input_tokens: 11, output_tokens: 7 } }), { status: 200, headers: { "content-type": "application/json" } })
+  });
+  assert.equal(anthropicContent, "ok");
+  const anthropicRecord = anthropicStore.agentModelCalls[0]!;
+  assert.equal(anthropicRecord.usageSource, "provider");
+  assert.equal(anthropicRecord.provider, "anthropic");
+  assert.equal(anthropicRecord.inputTokens, 11);
+  assert.equal(anthropicRecord.outputTokens, 7);
+  assert.equal(anthropicRecord.totalTokens, 18);
+  assert.equal(anthropicRecord.agentId, "agt_demo");
+  assert.equal(anthropicRecord.missionId, "mis_demo");
+  const ledgerFeed = agentUsageLedgerFeed(anthropicStore, anthropicActor, { runId: "usage-anthropic-test" });
+  assert.equal(ledgerFeed.length, 1);
+  assert.equal(ledgerFeed[0]!.usageSource, "provider");
+  assert.equal(ledgerFeed[0]!.promptTokens, 11);
+  assert.equal(ledgerFeed[0]!.completionTokens, 7);
+  assert.equal(ledgerFeed[0]!.totalTokens, 18);
+  assert.equal(ledgerFeed[0]!.agentId, "agt_demo");
+  assert.equal(ledgerFeed[0]!.missionId, "mis_demo");
 
   setProviderHttpTestTransport(async () => new Response(JSON.stringify({
     choices: [{ message: { content: JSON.stringify({
@@ -219,7 +284,7 @@ async function main() {
   budgetStore.agentModelCalls.push({ id: "spent", runId: "other", ownerId: actor.id, teamId: actor.teamId, purpose: "planning", configId: primary.id, provider: primary.provider, model: primary.model, routeIndex: 0, success: true, inputTokens: 1, outputTokens: 1, estimatedCostUsd: 10, latencyMs: 1, error: "", createdAt: new Date().toISOString() });
   await assert.rejects(() => callGovernedAgentModel({ store: budgetStore, actor, runId: "budget-test", purpose: "planning", preferred: primary, prompt: "test", maxInputChars: 100, fetcher: async () => new Response("{}") }), /预算已用尽/u);
 
-  console.log(JSON.stringify({ ok: true, purposeRouting: true, aiPlanningPriority: true, catalogFirstClosedLoop: true, authorizedInternalCreate: true, completionEvidenceGate: true, evaluationEvidenceFallback: true, fallback: true, callAudit: true, tokenCostEstimate: true, accountIsolation: true, budgetGuard: true, fixedSafetySuite: true }, null, 2));
+  console.log(JSON.stringify({ ok: true, purposeRouting: true, aiPlanningPriority: true, catalogFirstClosedLoop: true, authorizedInternalCreate: true, completionEvidenceGate: true, evaluationEvidenceFallback: true, fallback: true, callAudit: true, tokenCostEstimate: true, providerUsageCapture: true, providerUsageEstimateFallback: true, anthropicUsageMapping: true, usageLedgerFeed: true, accountIsolation: true, budgetGuard: true, fixedSafetySuite: true }, null, 2));
 }
 
 void main();
