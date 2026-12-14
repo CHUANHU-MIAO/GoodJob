@@ -238,6 +238,70 @@ async function dispatchTask() {
 }
 
 // ---------------------------------------------------------------------------
+// T13 n8n 工作流触发（GoodJob → n8n 出站；回程由适配层签名回调承担）
+// ---------------------------------------------------------------------------
+
+type N8nLink = {
+  workflowRunId: string; workflowCode: string; n8nExecutionId: string | null;
+  observedN8nStatus: string | null; observedAt: string | null; dispatchStatus: string;
+  lastEventType: string | null; missionId: string | null; mirrorFrozen: boolean;
+};
+
+const N8N_STATUS_LABEL: Record<string, string> = {
+  registered: "已登记", dispatched: "已下发", awaiting_execution_id: "等待执行",
+  dispatch_failed: "下发失败", terminal: "已结束",
+  new: "新建", running: "运行中", success: "成功", failed: "失败", canceled: "已取消",
+  crashed: "崩溃", unknown: "未知", stale: "疑似失联"
+};
+
+function renderN8nResult(html: string) {
+  const node = qs<HTMLElement>("#opcN8nResult");
+  if (node) node.innerHTML = html;
+}
+
+async function triggerN8nWorkflow() {
+  const workflowCode = inputValue("#opcN8nWorkflowCode");
+  let payload: Record<string, unknown> = {};
+  const rawPayload = inputValue("#opcN8nPayload");
+  if (rawPayload.trim()) {
+    try {
+      payload = JSON.parse(rawPayload) as Record<string, unknown>;
+    } catch {
+      toast("payload 不是合法 JSON", "error");
+      return;
+    }
+  }
+  const result = await api<{ workflowRunId: string; acceptedAt: string; link: N8nLink }>("/api/opc/n8n/trigger", {
+    method: "POST",
+    body: JSON.stringify({ workflowCode, payload, missionRunId: inputValue("#opcN8nMissionRunId") })
+  });
+  const runIdInput = qs<HTMLInputElement>("#opcN8nQueryRunId");
+  if (runIdInput) runIdInput.value = result.workflowRunId;
+  renderN8nResult(`<div class="agent-empty">已触发 <b>${escapeHtml(result.workflowRunId)}</b>（${escapeHtml(result.acceptedAt)}）。n8n 执行完成后回调将写回镜像，可点「查询运行状态」跟进。</div>`);
+  toast("n8n 工作流已触发", "success");
+  await refresh();
+}
+
+async function queryN8nRun() {
+  const workflowRunId = inputValue("#opcN8nQueryRunId");
+  if (!workflowRunId) {
+    toast("请先填写 workflowRunId 或先触发一次", "info");
+    return;
+  }
+  const { link } = await api<{ link: N8nLink }>(`/api/opc/n8n/link/${encodeURIComponent(workflowRunId)}`);
+  const status = link.observedN8nStatus || link.dispatchStatus;
+  renderN8nResult(
+    `<div class="agent-empty"><b>${escapeHtml(link.workflowRunId)}</b> · 工作流 ${escapeHtml(link.workflowCode)} · `
+    + `状态 <b>${escapeHtml(N8N_STATUS_LABEL[status] || status)}</b>`
+    + (link.n8nExecutionId ? ` · n8n 执行 #${escapeHtml(link.n8nExecutionId)}` : "")
+    + (link.lastEventType ? ` · 最近事件 ${escapeHtml(link.lastEventType)}` : "")
+    + (link.observedAt ? ` · 观测于 ${escapeHtml(link.observedAt)}` : "")
+    + (link.mirrorFrozen ? ` · <b>镜像已冻结（有冲突待对账）</b>` : "")
+    + `</div>`
+  );
+}
+
+// ---------------------------------------------------------------------------
 // 事件绑定（模块内自治，挂一次）
 // ---------------------------------------------------------------------------
 
@@ -291,6 +355,12 @@ function installEvents() {
   });
   qs<HTMLButtonElement>("#opcDispatchButton")?.addEventListener("click", () => {
     void dispatchTask().catch((error) => toast(error instanceof Error ? error.message : "派单失败", "error"));
+  });
+  qs<HTMLButtonElement>("#opcN8nTriggerButton")?.addEventListener("click", () => {
+    void triggerN8nWorkflow().catch((error) => toast(error instanceof Error ? error.message : "触发失败", "error"));
+  });
+  qs<HTMLButtonElement>("#opcN8nQueryButton")?.addEventListener("click", () => {
+    void queryN8nRun().catch((error) => toast(error instanceof Error ? error.message : "查询失败", "error"));
   });
   qs<HTMLButtonElement>("#opcRefreshButton")?.addEventListener("click", () => {
     void refresh().catch((error) => toast(error instanceof Error ? error.message : "刷新失败", "error"));

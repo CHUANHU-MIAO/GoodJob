@@ -27552,6 +27552,19 @@ body.platform-mode .workspace-tabs { display:none !important; }
               <div id="opcEscalationList"></div>
             </section>
 
+            <section class="opc-section" id="opcN8nTriggerForm">
+              <header><h3>n8n 工作流触发</h3><small>GoodJob 直发 n8n Webhook；执行结果由 n8n 签名回调写回观测镜像</small></header>
+              <div class="opc-form-grid">
+                <label>工作流路径 workflowCode<input id="opcN8nWorkflowCode" placeholder="goodjob.demo-summary"></label>
+                <label class="opc-span2">载荷 payload（JSON）<textarea id="opcN8nPayload" rows="3" placeholder='{"summary":"今天的线索概览"}'></textarea></label>
+                <label>关联 Mission（可空）<input id="opcN8nMissionRunId" placeholder="agr_..."></label>
+              </div>
+              <button class="btn primary" id="opcN8nTriggerButton" type="button">触发工作流</button>
+              <button class="btn" id="opcN8nQueryButton" type="button">查询运行状态</button>
+              <input id="opcN8nQueryRunId" placeholder="粘贴 workflowRunId（opwr_...）查询状态" style="margin-left:8px;max-width:420px">
+              <div id="opcN8nResult" style="margin-top:10px"></div>
+            </section>
+
             <section class="opc-section">
               <header><h3>分派审计</h3><small>谁派给谁、为什么、依据什么能力（最近 30 条）</small></header>
               <div id="opcAuditList"></div>

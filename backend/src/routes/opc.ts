@@ -19,12 +19,15 @@
  */
 import type { Express } from "express";
 import { type Request, type Response } from "express";
+import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { requireAuth } from "../auth.js";
 import { createAgentPlan, getAgentRun } from "../ai-agent.js";
 import { getStore } from "../store.js";
 import { getMysqlPool } from "../mysql-store.js";
 import { asyncRoute } from "../server-core.js";
+import { createN8nApiClient } from "../opc/n8n-api-client.js";
+import { readN8nAdapterConfig, resolveN8nLinkStore } from "../opc/n8n-adapter.js";
 import type { SessionUser } from "../types.js";
 import {
   createMemoryOpcAgentRegistryStore,
@@ -125,6 +128,12 @@ function opcFail(res: Response, error: unknown) {
   }
   if (/不存在或无权访问|不存在/.test(message)) {
     res.status(404).json({ message });
+    return;
+  }
+  // 显式 status 优先（403/503 等由抛出方精确指定；修跨团队 403 误报 500 的历史缺口）
+  const explicitStatus = (error as { status?: unknown }).status;
+  if (typeof explicitStatus === "number" && explicitStatus >= 400 && explicitStatus < 500) {
+    res.status(explicitStatus).json({ message });
     return;
   }
   if (/需要 .*权限|权限不足|无权|仅派单人|仅指定处置人|仅具备|agent\.manage|agent\.use/.test(message)) {
@@ -417,6 +426,64 @@ export function registerOpcRoutes(app: Express): void {
       const sinceIso = String(req.query.sinceIso || "").trim() || undefined;
       const observation = getOpcMonitorCostObservation(store, actor(req), { runId, sinceIso });
       res.json(observation);
+    } catch (error) {
+      opcFail(res, error);
+    }
+  }));
+
+  // ---- T13 n8n 工作流触发（GoodJob → n8n 出站；回程由 n8n-adapter-routes.ts /api/n8n/callbacks 承担）----
+
+  app.post("/api/opc/n8n/trigger", requireAuth, asyncRoute(async (req, res) => {
+    try {
+      const input = z.object({
+        /** n8n Webhook 路径（生产工作流 path）；仅允许 URL 安全字符 */
+        workflowCode: z.string().trim().min(1).max(160).regex(/^[A-Za-z0-9][A-Za-z0-9._:-]*$/u, "workflowCode 仅允许字母数字与 . _ : -"),
+        payload: z.record(z.unknown()).default({}),
+        /** 可选关联既有 Mission（分派 missionRunId），便于观测视图聚合 */
+        missionRunId: z.string().trim().max(130).default(""),
+        agentTaskId: z.string().trim().max(130).default("")
+      }).strict().parse(req.body ?? {});
+      const config = readN8nAdapterConfig();
+      if (!config.enabled || !config.baseUrl) {
+        throw Object.assign(
+          new Error("n8n 适配器未启用：需 N8N_ADAPTER_ENABLED=true 且 N8N_BASE_URL 已配置"),
+          { status: 503 }
+        );
+      }
+      const user = actor(req);
+      const store = await resolveN8nLinkStore();
+      const client = createN8nApiClient(config, { store });
+      const workflowRunId = `opwr_${randomUUID()}`;
+      const result = await client.triggerWorkflow({
+        workflowCode: input.workflowCode,
+        workflowRunId,
+        initiator: { kind: "manual", actorId: user.id },
+        payload: input.payload,
+        idempotencyKey: workflowRunId
+      });
+      const link = await store.createLink({
+        teamId: user.teamId,
+        workflowRunId,
+        workflowCode: input.workflowCode,
+        missionRunId: input.missionRunId || null,
+        agentTaskId: input.agentTaskId || null,
+        triggerActorId: user.id,
+        dispatchStatus: "awaiting_execution_id"
+      });
+      res.json({ workflowRunId: result.workflowRunId, acceptedAt: result.acceptedAt, link });
+    } catch (error) {
+      opcFail(res, error);
+    }
+  }));
+
+  app.get("/api/opc/n8n/link/:workflowRunId", requireAuth, asyncRoute(async (req, res) => {
+    try {
+      const store = await resolveN8nLinkStore();
+      const link = await store.findByWorkflowRunId(String(req.params.workflowRunId || ""));
+      if (!link || (link.teamId !== actor(req).teamId && actor(req).role !== "super_admin")) {
+        throw new Error("工作流运行记录不存在或无权访问");
+      }
+      res.json({ link });
     } catch (error) {
       opcFail(res, error);
     }
