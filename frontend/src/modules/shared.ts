@@ -270,6 +270,7 @@ export const viewLabels: Record<string, string> = {
   "lead-task-detail": "任务执行详情",
   "prospect-list": "搜客清单",
   "ai-agent": "AI Agent",
+  "opc-console": "OPC 控制台",
   "integration-center": "集成中心",
   exchange: "对接中心",
   // 批次2: 移除 "lead-ads" 视图标题（表单线索视图已移除）

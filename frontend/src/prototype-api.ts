@@ -75,6 +75,7 @@ import {
 // 批次3：modules/sales-training 与 modules/sales-skill-center 已随销售训练/蒸馏处置删除；
 // 维护矩阵类型与预置表已迁入 modules/maintenance-center.ts
 import { type MaintenanceMatrixRow, type MaintenancePresetKey } from "./modules/maintenance-center";
+import { loadOpcConsole } from "./modules/opc-console";
 import { loadAccessControl, loadTrialAccounts } from "./modules/access-control";
 import { refreshApprovalCenter, refreshApprovalWorkflows, setupApprovalEvents } from "./modules/platform-approvals";
 import {
@@ -4499,6 +4500,9 @@ export function activateNavView(view: string, after?: () => void) {
   }
   if (view === "agent-skills") {
     void loadAgentSkills();
+  }
+  if (view === "opc-console") {
+    void loadOpcConsole();
   }
   if (view === "database-maintenance") {
     void refreshDatabaseMaintenance();

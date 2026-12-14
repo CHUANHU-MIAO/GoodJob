@@ -42,6 +42,8 @@ import { registerNotifyRoutes } from "./routes/notify.js";
 // T13 n8n 适配层回调端点（POST /api/n8n/callbacks）：引擎级端点，签名鉴权，
 // 默认关闭（N8N_ADAPTER_ENABLED !== "true" 时 registerN8nAdapterRoutes 不注册任何路由）。
 import { registerN8nAdapterRoutes } from "./opc/n8n-adapter-routes.js";
+// OPC 控制台路由（T10/T14/T15/T16 用户侧端点，全部挂 requireAuth；存储与 createMysqlStore 共享池）。
+import { registerOpcRoutes } from "./routes/opc.js";
 
 // 批次4: 停止注册 registerCommunicationRoutes（routes/communication.ts 已删除，21号评估4.3批准整体退出），恢复方式见22号执行记录。
 registerProspectListRoutes(app);
@@ -71,6 +73,7 @@ registerLeadFinderRoutes(app);
 registerProspectingRoutes(app);
 registerReportsRoutes(app);
 registerN8nAdapterRoutes(app);
+registerOpcRoutes(app);
 
 registerSwagger(app);
 

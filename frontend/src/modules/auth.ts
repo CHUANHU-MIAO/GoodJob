@@ -239,6 +239,7 @@ export const viewPermissionRequirements: Record<string, string> = {
   "lead-finder": "prospect.read",
   "prospect-list": "prospect.read",
   "ai-agent": "agent.use",
+  "opc-console": "agent.use",
   "agent-skills": "agent.use",
   "maintenance-center": "customer.read",
   "outreach-batches": "prospect.read",

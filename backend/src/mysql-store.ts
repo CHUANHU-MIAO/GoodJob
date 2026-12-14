@@ -600,10 +600,17 @@ async function persistProspectSuperSearchState(
   );
 }
 
+/** opc 模块共享池注册（createMysqlStore 建立、close 时清空；见 createMysqlStore）。 */
+let activeMysqlPool: mysql.Pool | null = null;
+
+/** 返回当前 MySQL 连接池（未启用 MySQL 持久化时为 null；opc 模块按此判定走 memory 实现）。 */
+export function getMysqlPool(): mysql.Pool | null {
+  return activeMysqlPool;
+}
+
 export async function createMysqlStore(
   options: { processRole?: MysqlStoreProcessRole } = {}
-): Promise<CrmStore> {
-  validateAgentJobSecurity();
+): Promise<CrmStore> {  validateAgentJobSecurity();
   validateProviderCredentialSecurity();
   const configuredUrl = process.env.DATABASE_URL || process.env.MYSQL_URL;
   if (process.env.NODE_ENV === "production" && !configuredUrl) {
@@ -613,6 +620,9 @@ export async function createMysqlStore(
   const profile = assertDatabaseProfile(process.env, databaseUrl);
   const processRole = options.processRole || "api";
   const pool = mysql.createPool({ uri: databaseUrl, connectionLimit: 4, namedPlaceholders: true });
+  // opc 模块（registry/supervisor/monitor）共享本连接池：注册后经 getMysqlPool() 获取，
+  // 不自建连接；close 时清空注册，防止池结束后仍被引用。
+  activeMysqlPool = pool;
   console.log(`GoodJob CRM database profile: ${profile.profile} (${profile.database})`);
   // 本项目要求 MySQL 关闭 binlog：生产环境发现开启直接拒绝启动，其他环境只警告
   try {
@@ -1374,6 +1384,7 @@ export async function createMysqlStore(
     await releaseProductionInstanceLock?.();
     await pool.end();
     await integrationPool.end().catch(() => undefined);
+    activeMysqlPool = null;
   });
   const loadedProspectRunState = await loadProspectRunState(pool);
   const loadedProspectSuperSearchState = await loadProspectSuperSearchState(pool);

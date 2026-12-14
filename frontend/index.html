@@ -26429,6 +26429,7 @@ body.platform-mode .workspace-tabs { display:none !important; }
             <button class="nav-secondary-button" data-view="memos" title="备忘录"><span>备忘录</span></button>
             <button class="nav-secondary-button nav-secondary-count" data-view="todo" title="待办中心"><span>待办中心</span><em id="todoNavCount">--</em></button>
             <button class="nav-secondary-button" data-view="ai-agent" title="AI Agent"><span>AI Agent</span></button>
+            <button class="nav-secondary-button" data-view="opc-console" title="OPC 控制台"><span>OPC 控制台</span></button>
             <button class="nav-secondary-button nav-secondary-count" data-view="approval-center" title="审批中心"><span>审批中心</span><em id="approvalNavCount" hidden>0</em></button>
             <button class="nav-secondary-button" data-view="integration-center" title="集成中心"><span>集成中心</span></button>
             <!-- 批次3: 处置删除（自动维护中心，客户守护后端已随批次 3 处置删除）
@@ -27459,6 +27460,101 @@ body.platform-mode .workspace-tabs { display:none !important; }
                   <div class="agent-events" id="agentEventList"><div class="agent-empty">暂无执行事件</div></div>
                 </div>
               </details>
+            </section>
+          </div>
+        </div>
+
+        <style id="opc-console-styles">
+          .opc-console { padding: 20px 24px 60px; display: grid; gap: 18px; }
+          .opc-console-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+          .opc-console-head h2 { margin: 0; font-size: 20px; }
+          .opc-console-head small { color: var(--muted); }
+          .opc-health-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; }
+          .opc-health-card { border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; background: var(--surface-2); display: grid; gap: 2px; }
+          .opc-health-card b { font-size: 20px; }
+          .opc-health-card span { font-size: 12px; color: var(--muted); }
+          .opc-health-card small { font-size: 11px; color: var(--muted); }
+          .opc-section { border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; background: var(--surface-1); display: grid; gap: 10px; }
+          .opc-section > header { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+          .opc-section > header h3 { margin: 0; font-size: 15px; }
+          .opc-section > header small { color: var(--muted); font-size: 12px; }
+          .opc-position, .opc-dispatch, .opc-escalation { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; display: grid; gap: 6px; background: var(--surface-2); }
+          .opc-position-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+          .opc-position-head code { font-size: 12px; color: var(--muted); }
+          .opc-position-head small { color: var(--muted); font-size: 12px; }
+          .opc-position-body { display: grid; gap: 2px; font-size: 13px; }
+          .opc-position-body span { color: var(--text-2); }
+          .opc-position-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+          .opc-audit-row { display: grid; grid-template-columns: 150px 120px 1fr; gap: 8px; font-size: 12px; padding: 6px 0; border-bottom: 1px dashed var(--line); align-items: start; }
+          .opc-audit-row code { color: var(--muted); }
+          .opc-audit-row span { color: var(--text-2); word-break: break-word; }
+          .opc-form-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+          .opc-form-grid label { display: grid; gap: 4px; font-size: 12px; color: var(--muted); }
+          .opc-form-grid input { width: 100%; }
+          .opc-span2 { grid-column: span 2; }
+          @media (max-width: 760px) {
+            .opc-form-grid { grid-template-columns: 1fr 1fr; }
+            .opc-span2 { grid-column: span 2; }
+            .opc-audit-row { grid-template-columns: 1fr; }
+          }
+        </style>
+
+        <div class="view" id="opc-console">
+          <div class="opc-console">
+            <header class="opc-console-head">
+              <div><h2>OPC 控制台</h2><small>Agent 岗位登记 · 任务派发 · 统一观测（金方砖 AI OPC 阶段 4）</small></div>
+              <button class="btn" id="opcRefreshButton" type="button">刷新</button>
+            </header>
+            <section class="opc-health-cards" id="opcHealthCards"></section>
+
+            <section class="opc-section">
+              <header><h3>Agent 岗位</h3><small>岗位在岗后才能接单；写操作需要 agent.manage 权限</small></header>
+              <div id="opcPositionList"></div>
+            </section>
+
+            <section class="opc-section" id="opcManageForms" hidden>
+              <header><h3>登记新岗位</h3><small>创建后为草稿，激活前会校验技能/知识/权限码引用</small></header>
+              <div class="opc-form-grid">
+                <label>编码<input id="opcPositionCode" placeholder="inquiry-handler"></label>
+                <label>名称<input id="opcPositionName" placeholder="询盘处理 Agent"></label>
+                <label>描述<input id="opcPositionDesc" placeholder="分类询盘、抽取需求、生成回复草稿"></label>
+                <label>技能引用<input id="opcPositionSkills" placeholder="system-overview"></label>
+                <label>工具引用<input id="opcPositionTools" placeholder="api.read,api.write"></label>
+                <label>权限码<input id="opcPositionPermissions" placeholder="lead.read,agent.use"></label>
+                <label class="opc-span2">目标模板<input id="opcPositionGoalTemplate" placeholder="按询盘处理规范执行："></label>
+                <label>并发上限<input id="opcPositionConcurrency" type="number" min="1" max="5" value="1"></label>
+                <label>转人工处置人ID<input id="opcPositionEscalationUser" placeholder="可空"></label>
+              </div>
+              <button class="btn primary" id="opcCreatePositionButton" type="button">登记岗位</button>
+            </section>
+
+            <section class="opc-section" id="opcDispatchForm" hidden>
+              <header><h3>派发 Agent 任务</h3><small>taskKey 同键幂等；派单需要 agent.use 权限，执行由既有内核 Mission 承担</small></header>
+              <div class="opc-form-grid">
+                <label>任务键 taskKey<input id="opcDispatchTaskKey" placeholder="task-inquiry-001"></label>
+                <label>指定岗位ID<input id="opcDispatchPositionId" placeholder="可空，留空按能力自动选岗"></label>
+                <label class="opc-span2">目标 goal<input id="opcDispatchGoal" placeholder="处理德国买家询盘，抽取需求清单"></label>
+                <label>技能需求<input id="opcDispatchSkills" placeholder="system-overview"></label>
+                <label>工具需求<input id="opcDispatchTools" placeholder="api.read"></label>
+                <label>权限需求<input id="opcDispatchPermissions" placeholder="lead.read"></label>
+                <label>重试上限<input id="opcDispatchMaxAttempts" type="number" min="1" max="5" value="2"></label>
+              </div>
+              <button class="btn primary" id="opcDispatchButton" type="button">派单</button>
+            </section>
+
+            <section class="opc-section">
+              <header><h3>分派记录</h3><small>GoodJob 权威状态：执行中 / 重试中 / 已转人工 / 已完成</small></header>
+              <div id="opcDispatchList"></div>
+            </section>
+
+            <section class="opc-section">
+              <header><h3>转人工队列</h3><small>失败转人工（R5）；处置人标记可空，交管理员处置</small></header>
+              <div id="opcEscalationList"></div>
+            </section>
+
+            <section class="opc-section">
+              <header><h3>分派审计</h3><small>谁派给谁、为什么、依据什么能力（最近 30 条）</small></header>
+              <div id="opcAuditList"></div>
             </section>
           </div>
         </div>
