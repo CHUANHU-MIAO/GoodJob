@@ -2201,7 +2201,7 @@ export async function createMysqlStore(
   return store;
 }
 
-export const GOODJOB_MYSQL_SCHEMA_VERSION = "1.4.36-peer-shared-pool";
+export const GOODJOB_MYSQL_SCHEMA_VERSION = "1.4.37-opc-stage4-tables";
 
 /** 内置超级管理员（公司最高权限账号）：可登录、管理账号、一键批量生成带有效期的体验账号 */
 const BUILT_IN_SUPERADMIN = {
@@ -4833,6 +4833,11 @@ async function ensureSchema(pool: mysql.Pool) {
     INDEX idx_agent_model_run(run_id, created_at)
   )`);
   await pool.query("ALTER TABLE agent_model_calls MODIFY error_text TEXT NOT NULL");
+  // T16 真实 usage 采集 + 归因增列（34 号评审 D-11 批准；均 NOT NULL + DEFAULT，旧代码零破坏）
+  await ensureColumn(pool, "agent_model_calls", "usage_source", "VARCHAR(16) NOT NULL DEFAULT 'estimated'");
+  await ensureColumn(pool, "agent_model_calls", "total_tokens", "INT UNSIGNED NOT NULL DEFAULT 0");
+  await ensureColumn(pool, "agent_model_calls", "agent_id", "VARCHAR(64) NOT NULL DEFAULT ''");
+  await ensureColumn(pool, "agent_model_calls", "mission_id", "VARCHAR(64) NOT NULL DEFAULT ''");
   await pool.query(`CREATE TABLE IF NOT EXISTS agent_evaluation_runs (
     id VARCHAR(100) PRIMARY KEY,
     owner_id VARCHAR(64) NOT NULL,
@@ -6310,6 +6315,180 @@ async function ensureSchema(pool: mysql.Pool) {
   )`);
   await ensureColumn(pool, "internal_messages", "idempotency_key", "VARCHAR(256) NULL");
   await ensureUniqueIndex(pool, "internal_messages", "uk_internal_messages_idempotency", ["recipient_id", "idempotency_key"]);
+
+  // —— OPC 阶段 4 表（34 号评审 D-1~D-11 批准；全逻辑关联无物理 FK；C-1: mission_run_id VARCHAR(80) 统一）——
+  await pool.query(`CREATE TABLE IF NOT EXISTS opc_agent_registry (
+    id VARCHAR(64) PRIMARY KEY,
+    code VARCHAR(64) NOT NULL,
+    name VARCHAR(120) NOT NULL,
+    description VARCHAR(500) NOT NULL DEFAULT '',
+    team_id VARCHAR(64) NOT NULL,
+    owner_id VARCHAR(64) NOT NULL,
+    status VARCHAR(16) NOT NULL DEFAULT 'draft',
+    current_version INT NOT NULL DEFAULT 0,
+    capabilities_json JSON NOT NULL,
+    config_json JSON NOT NULL,
+    created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    updated_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    UNIQUE KEY uk_opc_registry_code(code, team_id),
+    INDEX idx_opc_registry_team(team_id, status)
+  )`);
+  await pool.query(`CREATE TABLE IF NOT EXISTS opc_agent_config_version (
+    id VARCHAR(64) PRIMARY KEY,
+    position_id VARCHAR(64) NOT NULL,
+    version INT NOT NULL,
+    revision VARCHAR(96) NOT NULL,
+    capabilities_json JSON NOT NULL,
+    config_json JSON NOT NULL,
+    status VARCHAR(16) NOT NULL DEFAULT 'current',
+    published_by VARCHAR(64) NOT NULL,
+    published_at DATETIME(3) NOT NULL,
+    UNIQUE KEY uk_opc_cfgver_position(position_id, version)
+  )`);
+  await pool.query(`CREATE TABLE IF NOT EXISTS opc_agent_dispatch (
+    id VARCHAR(64) PRIMARY KEY,
+    task_key VARCHAR(96) NOT NULL,
+    team_id VARCHAR(64) NOT NULL,
+    requested_by VARCHAR(64) NOT NULL,
+    position_id VARCHAR(64) NOT NULL,
+    position_code VARCHAR(64) NOT NULL DEFAULT '',
+    goal TEXT NOT NULL,
+    mission_run_id VARCHAR(80) NULL,
+    conversation_id VARCHAR(96) NULL DEFAULT '',
+    status VARCHAR(16) NOT NULL DEFAULT 'dispatched',
+    attempt_count INT NOT NULL DEFAULT 0,
+    max_attempts INT NOT NULL DEFAULT 2,
+    capability_basis_json JSON NULL,
+    created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    updated_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    UNIQUE KEY uk_opc_dispatch_task(team_id, task_key),
+    INDEX idx_opc_dispatch_status(team_id, status)
+  )`);
+  await pool.query(`CREATE TABLE IF NOT EXISTS opc_agent_dispatch_audit (
+    id VARCHAR(64) PRIMARY KEY,
+    at DATETIME(3) NOT NULL,
+    team_id VARCHAR(64) NOT NULL,
+    actor_id VARCHAR(64) NOT NULL,
+    task_key VARCHAR(96) NOT NULL DEFAULT '',
+    dispatch_id VARCHAR(64) NOT NULL,
+    position_id VARCHAR(64) NULL DEFAULT '',
+    decision VARCHAR(40) NOT NULL,
+    reason TEXT NULL,
+    capability_basis_json JSON NULL,
+    INDEX idx_opc_audit_team(team_id, at),
+    INDEX idx_opc_audit_dispatch(dispatch_id)
+  )`);
+  await pool.query(`CREATE TABLE IF NOT EXISTS opc_agent_escalation (
+    id VARCHAR(64) PRIMARY KEY,
+    dispatch_id VARCHAR(64) NOT NULL,
+    task_key VARCHAR(96) NOT NULL DEFAULT '',
+    team_id VARCHAR(64) NOT NULL,
+    position_id VARCHAR(64) NULL DEFAULT '',
+    mission_run_id VARCHAR(80) NULL DEFAULT '',
+    escalation_user_id VARCHAR(64) NULL,
+    reason TEXT NOT NULL,
+    status VARCHAR(16) NOT NULL DEFAULT 'open',
+    resolved_by VARCHAR(64) NULL DEFAULT '',
+    resolved_at DATETIME(3) NULL,
+    resolution_note VARCHAR(500) NULL DEFAULT '',
+    created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    updated_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    INDEX idx_opc_esc_status(team_id, status),
+    INDEX idx_opc_esc_dispatch(dispatch_id)
+  )`);
+  await pool.query(`CREATE TABLE IF NOT EXISTS opc_n8n_engine_link (
+    id VARCHAR(64) PRIMARY KEY,
+    team_id VARCHAR(64) NOT NULL,
+    workflow_run_id VARCHAR(130) NOT NULL,
+    n8n_execution_id VARCHAR(130) NULL,
+    n8n_workflow_id VARCHAR(130) NOT NULL DEFAULT '',
+    workflow_code VARCHAR(160) NOT NULL DEFAULT '',
+    mission_run_id VARCHAR(80) NULL,
+    agent_task_id VARCHAR(80) NULL,
+    trigger_actor_id VARCHAR(64) NOT NULL DEFAULT '',
+    observed_n8n_status VARCHAR(24) NULL,
+    observed_at DATETIME(3) NULL,
+    last_event_type VARCHAR(40) NULL DEFAULT '',
+    last_event_at DATETIME(3) NULL,
+    dispatch_status VARCHAR(24) NULL DEFAULT '',
+    cost_usage_ref VARCHAR(64) NULL,
+    created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    updated_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    UNIQUE KEY uk_opc_link_wfr(workflow_run_id),
+    UNIQUE KEY uk_opc_link_exec(n8n_execution_id),
+    INDEX idx_opc_link_mission(team_id, mission_run_id),
+    INDEX idx_opc_link_agent_task(team_id, agent_task_id)
+  )`);
+  await pool.query(`CREATE TABLE IF NOT EXISTS opc_n8n_observed_mirror (
+    id VARCHAR(64) PRIMARY KEY,
+    team_id VARCHAR(64) NOT NULL,
+    workflow_run_id VARCHAR(130) NOT NULL,
+    n8n_execution_id VARCHAR(130) NULL,
+    n8n_workflow_id VARCHAR(130) NOT NULL DEFAULT '',
+    workflow_code VARCHAR(160) NOT NULL DEFAULT '',
+    mission_run_id VARCHAR(80) NULL,
+    agent_task_id VARCHAR(80) NULL,
+    observed_n8n_status VARCHAR(24) NULL,
+    observed_at DATETIME(3) NULL,
+    frozen TINYINT(1) NOT NULL DEFAULT 0,
+    frozen_reason VARCHAR(300) NULL DEFAULT '',
+    last_event_type VARCHAR(40) NULL DEFAULT '',
+    last_event_at DATETIME(3) NULL,
+    cost_usage_ref VARCHAR(64) NULL,
+    created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    updated_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    UNIQUE KEY uk_opc_mirror_wfr(workflow_run_id),
+    INDEX idx_opc_mirror_mission(team_id, mission_run_id),
+    INDEX idx_opc_mirror_agent_task(team_id, agent_task_id)
+  )`);
+  await pool.query(`CREATE TABLE IF NOT EXISTS opc_monitor_reconciliation (
+    id VARCHAR(64) PRIMARY KEY,
+    team_id VARCHAR(64) NOT NULL,
+    workflow_run_id VARCHAR(130) NOT NULL,
+    mission_run_id VARCHAR(80) NULL DEFAULT '',
+    kind VARCHAR(40) NOT NULL,
+    n8n_observed_value VARCHAR(40) NULL DEFAULT '',
+    goodjob_observed_value VARCHAR(40) NULL DEFAULT '',
+    detected_at DATETIME(3) NOT NULL,
+    resolution VARCHAR(24) NOT NULL DEFAULT 'pending_reconciliation',
+    resolved_by VARCHAR(64) NULL DEFAULT '',
+    resolved_at DATETIME(3) NULL,
+    note VARCHAR(500) NULL DEFAULT '',
+    INDEX idx_opc_rec_workflow(team_id, workflow_run_id),
+    INDEX idx_opc_rec_resolution(team_id, resolution)
+  )`);
+  await pool.query(`CREATE TABLE IF NOT EXISTS opc_monitor_event_log (
+    id VARCHAR(64) PRIMARY KEY,
+    at DATETIME(3) NOT NULL,
+    team_id VARCHAR(64) NOT NULL,
+    kind VARCHAR(24) NOT NULL,
+    event_id VARCHAR(160) NOT NULL,
+    replayed TINYINT(1) NOT NULL DEFAULT 0,
+    workflow_run_id VARCHAR(130) NULL DEFAULT '',
+    mission_run_id VARCHAR(80) NULL DEFAULT '',
+    agent_task_id VARCHAR(80) NULL DEFAULT '',
+    ref_id VARCHAR(64) NULL DEFAULT '',
+    summary VARCHAR(600) NULL DEFAULT '',
+    UNIQUE KEY uk_opc_evlog_event(event_id),
+    INDEX idx_opc_evlog_team(team_id, at),
+    INDEX idx_opc_evlog_mission(team_id, mission_run_id)
+  )`);
+  await pool.query(`CREATE TABLE IF NOT EXISTS opc_mission_terminal_event (
+    id VARCHAR(64) PRIMARY KEY,
+    occurred_at DATETIME(3) NOT NULL,
+    team_id VARCHAR(64) NOT NULL,
+    mission_run_id VARCHAR(80) NOT NULL,
+    agent_task_id VARCHAR(80) NULL DEFAULT '',
+    workflow_run_id VARCHAR(130) NULL DEFAULT '',
+    outcome VARCHAR(20) NOT NULL,
+    reason VARCHAR(500) NULL DEFAULT '',
+    source VARCHAR(24) NOT NULL,
+    supervisor_dispatch_id VARCHAR(64) NULL DEFAULT '',
+    supervisor_action VARCHAR(20) NULL DEFAULT '',
+    supervisor_escalation_id VARCHAR(64) NULL DEFAULT '',
+    INDEX idx_opc_term_mission(team_id, mission_run_id),
+    INDEX idx_opc_term_dispatch(supervisor_dispatch_id)
+  )`);
 }
 
 async function rows<T>(pool: MysqlQuerySource, sql: string): Promise<T[]> {
@@ -12021,7 +12200,8 @@ async function loadAgentModelCalls(pool: MysqlQuerySource): Promise<AgentModelCa
   return (await rows<Record<string, any>>(pool, "SELECT * FROM agent_model_calls ORDER BY created_at DESC")).map((row) => ({
     id: row.id, runId: row.run_id, ownerId: row.owner_id, teamId: row.team_id, purpose: row.purpose, configId: row.config_id,
     provider: row.provider, model: row.model_name, routeIndex: Number(row.route_index), success: Boolean(row.succeeded), inputTokens: Number(row.input_tokens),
-    outputTokens: Number(row.output_tokens), estimatedCostUsd: Number(row.estimated_cost_usd), latencyMs: Number(row.latency_ms), error: row.error_text || "", createdAt: mysqlIsoDate(row.created_at)
+    outputTokens: Number(row.output_tokens), estimatedCostUsd: Number(row.estimated_cost_usd), latencyMs: Number(row.latency_ms), error: row.error_text || "", createdAt: mysqlIsoDate(row.created_at),
+    usageSource: row.usage_source === "provider" ? "provider" : "estimated", totalTokens: Number(row.total_tokens || 0), agentId: row.agent_id || "", missionId: row.mission_id || ""
   }));
 }
 
@@ -12679,7 +12859,7 @@ async function persistAll(pool: mysql.Pool, store: CrmStore) {
     await replaceRows(connection, "agent_knowledge_documents", store.agentKnowledgeDocuments, (item) => [item.id, item.ownerId, item.teamId, item.kind, item.scope, item.module, item.title, item.summary, item.content, canonicalJsonStringify(item.keywords), canonicalJsonStringify(item.roles), canonicalJsonStringify(item.permissionCodes), canonicalJsonStringify(item.toolRefs), canonicalJsonStringify(item.successCriteria), canonicalJsonStringify(item.failureCases), item.sourceType, item.sourceId, item.status, item.trustLevel, item.version, item.revision, item.checksum, item.publishedBy, item.publishedAt ? mysqlDate(item.publishedAt) : null, item.usageCount, item.lastUsedAt ? mysqlDate(item.lastUsedAt) : null, mysqlDate(item.createdAt), mysqlDate(item.updatedAt)], "(id,owner_id,team_id,knowledge_kind,knowledge_scope,module_name,title,summary_text,content_text,keywords_json,roles_json,permission_codes_json,tool_refs_json,success_criteria_json,failure_cases_json,source_type,source_id,knowledge_status,trust_level,version_label,revision_no,checksum_sha256,published_by,published_at,usage_count,last_used_at,created_at,updated_at)");
 	    await replaceRows(connection, "agent_trigger_rules", store.agentTriggerRules, (item) => [item.id, item.ownerId, item.teamId, item.name, item.eventType, item.mode, item.status, item.intervalMinutes, item.thresholdDays, item.healthBelow, item.maxPerScan, item.lastScanAt ? mysqlDate(item.lastScanAt) : null, item.lastTriggeredAt ? mysqlDate(item.lastTriggeredAt) : null, mysqlDate(item.nextScanAt), mysqlDate(item.createdAt), mysqlDate(item.updatedAt)], "(id,owner_id,team_id,rule_name,event_type,trigger_mode,rule_status,interval_minutes,threshold_days,health_below,max_per_scan,last_scan_at,last_triggered_at,next_scan_at,created_at,updated_at)");
 	    await replaceRows(connection, "agent_trigger_events", store.agentTriggerEvents, (item) => [item.id, item.ruleId, item.ownerId, item.teamId, item.factKey, item.entityType, item.entityId, item.title, item.message, item.missionRunId, item.status, mysqlDate(item.createdAt)], "(id,rule_id,owner_id,team_id,fact_key,entity_type,entity_id,event_title,event_message,mission_run_id,event_status,created_at)");
-	    await replaceRows(connection, "agent_model_calls", store.agentModelCalls, (item) => [item.id, item.runId, item.ownerId, item.teamId, item.purpose, item.configId, item.provider, item.model, item.routeIndex, item.success, item.inputTokens, item.outputTokens, item.estimatedCostUsd, item.latencyMs, item.error, mysqlDate(item.createdAt)], "(id,run_id,owner_id,team_id,purpose,config_id,provider,model_name,route_index,succeeded,input_tokens,output_tokens,estimated_cost_usd,latency_ms,error_text,created_at)");
+	    await replaceRows(connection, "agent_model_calls", store.agentModelCalls, (item) => [item.id, item.runId, item.ownerId, item.teamId, item.purpose, item.configId, item.provider, item.model, item.routeIndex, item.success, item.inputTokens, item.outputTokens, item.estimatedCostUsd, item.latencyMs, item.error, item.usageSource || "estimated", item.totalTokens ?? 0, item.agentId || "", item.missionId || "", mysqlDate(item.createdAt)], "(id,run_id,owner_id,team_id,purpose,config_id,provider,model_name,route_index,succeeded,input_tokens,output_tokens,estimated_cost_usd,latency_ms,error_text,usage_source,total_tokens,agent_id,mission_id,created_at)");
 	    await replaceRows(connection, "agent_evaluation_runs", store.agentEvaluationRuns, (item) => [item.id, item.ownerId, item.teamId, item.version, item.passed, item.total, canonicalJsonStringify(item.results), mysqlDate(item.createdAt)], "(id,owner_id,team_id,suite_version,passed_count,total_count,results_json,created_at)");
 	    await replaceRows(connection, "outreach_sequences", store.outreachSequences, (item) => [
         item.id,
