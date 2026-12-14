@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { createAiSearchProvider } from "./ai-search-provider.js";
-import { callAiModelWithWebSearch } from "./ai-model-runtime.js";
+import { callTrackedModelWithWebSearch } from "./opc/model-usage-tracker.js";
 import { aiLeadFinderReadiness, aiWebSearchPolicy } from "./ai-web-search-policy.js";
 import { getProvider } from "./lead-providers.js";
 import { aiWebsiteCitationsToProviderRecords } from "./prospect-ai-website-discovery.js";
@@ -97,7 +97,7 @@ export class ProspectWorkerService {
             )[0];
           return config
             ? {
-                provider: createAiSearchProvider(config),
+                provider: createAiSearchProvider(config, this.store),
                 credential: {
                   apiKey: config.apiKey,
                   baseUrl: config.baseUrl
@@ -152,7 +152,8 @@ export class ProspectWorkerService {
         if (aiConfig
           && (nativeWebSearchCooldowns.get(aiConfig.id) || 0) <= Date.now()) {
           try {
-            const result = await callAiModelWithWebSearch(
+            const result = await callTrackedModelWithWebSearch(
+              this.store,
               aiConfig,
               [
                 `Find the official website for this company: ${candidate.company}`,
@@ -163,8 +164,7 @@ export class ProspectWorkerService {
                 "If the official website cannot be confirmed, say so and do not invent a domain."
               ].join("\n"),
               4_000,
-              undefined,
-              45_000
+              { timeoutMs: 45_000, runId }
             );
             if (result.usedSearch && result.citations.length) {
               const records = aiWebsiteCitationsToProviderRecords(

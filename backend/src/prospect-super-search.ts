@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { canSeeOwner, isPlatformIdentity } from "./auth.js";
-import { callAiModel, extractJsonObject } from "./ai-model-runtime.js";
+import { extractJsonObject } from "./ai-model-runtime.js";
+import { callTrackedModel } from "./opc/model-usage-tracker.js";
 import { getProvider } from "./lead-providers.js";
 import {
   createProspectRun,
@@ -756,14 +757,14 @@ async function startRound(
       });
       await persistSuperSearchState(store);
       try {
-        const content = await callAiModel(config, [
+        const content = await callTrackedModel(store, config, [
           "你是外贸 B2B 查询规划器，只补充搜索表达，不生成公司、联系人、邮箱、电话或网址。",
           "只返回 JSON 对象，字段必须严格为 synonyms、industryTerms、purchaseScenarioTerms、customerTypes、languages，值均为字符串数组。",
           "表达必须服务于指定市场、产品和本轮主题；不得增加国家、数据源、预算或排除规则。",
           `本轮主题：${plan.metadata.theme}`,
           `当前查询：${JSON.stringify(plan.resolvedQuery)}`,
           `覆盖缺口：${JSON.stringify(plan.coverageGaps)}`
-        ].join("\n"), 12_000, undefined, superSearchAiPlanningTimeoutMs());
+        ].join("\n"), 12_000, { timeoutMs: superSearchAiPlanningTimeoutMs(), runId: mission.id });
         const enhancement = aiQueryEnhancementSchema.parse(extractJsonObject(content));
         plan = enhanceProspectSearchRoundPlan(plan, enhancement);
         appendEvent(store, mission, "ai_planning_completed", `AI 已完成第 ${roundNo} 轮查询扩展，搜索继续`, {

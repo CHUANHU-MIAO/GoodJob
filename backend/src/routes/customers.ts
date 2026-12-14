@@ -11,7 +11,8 @@ import { mkdir, readdir, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
 import { canSeeOwner, canSeePersonalData, hasIamPermission, isPlatformIdentity, requireAuth } from "../auth.js";
-import { callAiModel, extractJsonObject } from "../ai-model-runtime.js";
+import { extractJsonObject } from "../ai-model-runtime.js";
+import { callTrackedModel } from "../opc/model-usage-tracker.js";
 import { parseCustomerIntakeResult } from "../customer-intake-parse.js";
 import { OFFICE_BINARY_EXTENSIONS, officeDocumentToText, officeExtensionHint } from "../office-document-text.js";
 import { aiEngineAdapterLabel, clampAiEngineTimeout, engineCliProfile, readTeamAiEngineSettings } from "../ai-engine-settings.js";
@@ -1117,7 +1118,7 @@ export function registerCustomersRoutes(app: Express) {
 
     const prompt = `你是一个专业的外贸会议纪要助手。请分析以下会议转写内容，生成结构化纪要。\n\n转写内容：\n${transcript.slice(0, 8000)}\n\n请返回 JSON 格式：\n{"summary":"200字以内的会议摘要","keyPoints":["关键要点1","关键要点2"],"actionItems":["待办事项1（需要具体可执行）","待办事项2"]}\n\n注意：actionItems 中每条应是一个具体的待办任务，15字以内。只返回 JSON，不要其他内容。`;
     try {
-      const aiResult = await callAiModel(config, prompt, 10000);
+      const aiResult = await callTrackedModel(store, config, prompt, 10000);
       const parsed = extractJsonObject(aiResult) as { summary: string; keyPoints: string[]; actionItems: string[] } | null;
       const summary = parsed?.summary || "会议纪要生成失败，请查看原始转写。";
       const keyPoints = parsed?.keyPoints || [];

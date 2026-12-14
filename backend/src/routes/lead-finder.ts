@@ -13,7 +13,8 @@ import os from "node:os";
 import path from "node:path";
 import { z } from "zod";
 import { canSeeOwner, requireAuth } from "../auth.js";
-import { callAiModel, extractJsonObject } from "../ai-model-runtime.js";
+import { extractJsonObject } from "../ai-model-runtime.js";
+import { callTrackedModel } from "../opc/model-usage-tracker.js";
 import { aiWebSearchPolicy, webSearchFailureSuggestion } from "../ai-web-search-policy.js";
 import { createAiSearchProvider } from "../ai-search-provider.js";
 import { type Customer, type ExtractedWebsiteContact, type Lead, type ProviderCatalogItem, type ProviderConnection, type ProviderEvidenceSnapshot, type SessionUser, type WebsiteOpportunity } from "../types.js";
@@ -1171,7 +1172,7 @@ export function registerLeadFinderRoutes(app: Express) {
     ].join("\n");
     let parsed: Record<string, unknown>;
     try {
-      const content = await callAiModel(config, prompt, 4000, undefined, 110_000);
+      const content = await callTrackedModel(getStore(), config, prompt, 4000, { timeoutMs: 110_000 });
       parsed = extractJsonObject(content) as Record<string, unknown>;
     } catch (err) {
       res.status(502).json({ message: "AI 解析失败：" + (err instanceof Error ? err.message : "模型返回无法解析") });
@@ -1798,7 +1799,7 @@ export function registerLeadFinderRoutes(app: Express) {
         });
       } else if (aiSearchConfig?.enabled && aiSearchConfig.apiKey && aiSearchConfig.useLeadFinder && aiSearchStatus(user).ready) {
         try {
-          const provider = createAiSearchProvider(aiSearchConfig);
+          const provider = createAiSearchProvider(aiSearchConfig, getStore());
           const result = await executeProviderSearch({
             provider,
             catalog,

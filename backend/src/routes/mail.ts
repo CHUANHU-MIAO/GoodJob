@@ -10,7 +10,8 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { canSeeOwner, requireAuth } from "../auth.js";
 import { aggregateReplyStats } from "../development-email-reply-stats.js";
-import { callAiModel, extractJsonObject } from "../ai-model-runtime.js";
+import { extractJsonObject } from "../ai-model-runtime.js";
+import { callTrackedModel } from "../opc/model-usage-tracker.js";
 import { buildOutreachJourney, getBackgroundResearchRepository, type OutreachJourneyEntityType } from "../outreach-journey.js";
 import { assembleDevelopmentEmailBrief, buildDevelopmentEmailFallback, buildDevelopmentEmailPrompt, checkDevelopmentEmailDraft, developmentEmailMarketName, developmentEmailSignature, developmentEmailStagePlan, ensureDevelopmentEmailSignature, finalizePersonalization } from "../development-email-skill.js";
 import { EMAIL_ENGINE_SOURCES, readTeamAiEngineSettings, resolveEngineSource } from "../ai-engine-settings.js";
@@ -1943,7 +1944,7 @@ export function registerMailRoutes(app: Express) {
     if (useAiNow && config) {
       const prompt = developmentEmailWritingPrompt();
       try {
-        const parsed = extractJsonObject(await callAiModel(config, prompt, 12000)) as Record<string, unknown>;
+        const parsed = extractJsonObject(await callTrackedModel(getStore(), config, prompt, 12000)) as Record<string, unknown>;
         if (typeof parsed.subject === "string" && parsed.subject.trim()) subject = parsed.subject.trim().slice(0, 160);
         if (typeof parsed.body === "string" && parsed.body.trim()) {
           // 模型会整段省略落款（实测发生过），而落款属于"按我的身份写信"的一部分 → 硬兜底补上。

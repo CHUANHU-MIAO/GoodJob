@@ -14,7 +14,7 @@ import { z } from "zod";
 import { canSeeOwner, canSeePersonalData, hasIamPermission, isPlatformIdentity, requireAuth } from "../auth.js";
 import { assertAiBaseUrlAllowed } from "../ai-http-security.js";
 import { buildTrackingUpdate, getTrackingProvider, isSyncable } from "../tracking-provider.js";
-import { callAiModel, callAiModelWithWebSearch } from "../ai-model-runtime.js";
+import { callTrackedModel, callTrackedModelWithWebSearch } from "../opc/model-usage-tracker.js";
 import { aiWebSearchPolicy } from "../ai-web-search-policy.js";
 import { type AiModelConfig, type LogEntry, type OcrJob, type Order, type Product, type SessionUser, type Shipment, type ShipmentItem, type TeamSystemSettings } from "../types.js";
 import { getStore } from "../store.js";
@@ -258,10 +258,11 @@ function publicAiConfig(config: AiModelConfig) {
   };
 }
 
-async function testAiConfig(config: AiModelConfig) {
+// T16 二期（35 号执行记录）：连接测试也是一次真实模型调用，统一纳入账本（purpose="business"）。
+async function testAiConfig(config: AiModelConfig, usageStore: ReturnType<typeof getStore>) {
   let ordinaryMessage = "";
   try {
-    const content = await callAiModel(config, "只返回 JSON：{\"ok\":true}", 1200);
+    const content = await callTrackedModel(usageStore, config, "只返回 JSON：{\"ok\":true}", 1200);
     const ok = /ok|true/i.test(content);
     ordinaryMessage = ok
       ? `${providerLabel(config.provider)} 普通 AI 调用通过`
@@ -305,12 +306,12 @@ async function testAiConfig(config: AiModelConfig) {
     };
   }
   try {
-    const webResult = await callAiModelWithWebSearch(
+    const webResult = await callTrackedModelWithWebSearch(
+      usageStore,
       config,
       "搜索 OpenAI 官方网站，并只返回一句简短确认；必须实际执行 Web Search 并返回引用。",
       1_200,
-      undefined,
-      45_000
+      { timeoutMs: 45_000 }
     );
     if (!webResult.usedSearch || !webResult.citations.length) {
       const message = "普通 AI 调用通过，但模型没有返回 Web Search 引用，无法用于确认官网。请检查 Responses API Web Search 权限或更换配置。";
@@ -1196,7 +1197,7 @@ export function registerToolsRoutes(app: Express) {
       res.status(400).json({ message: "请先填写 API Key；系统不会在页面明文回显密钥" });
       return;
     }
-    const result = await testAiConfig(config);
+    const result = await testAiConfig(config, getStore());
     const testedAt = new Date().toISOString();
     config.lastTestAt = testedAt;
     config.lastTestStatus = result.ok ? "passed" : "failed";

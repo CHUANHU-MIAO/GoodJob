@@ -1,4 +1,6 @@
 import { callAiModel } from "../ai-model-runtime.js";
+import { callTrackedModel } from "../opc/model-usage-tracker.js";
+import type { CrmStore } from "../store.js";
 import { runCliSummary } from "../cli-ai.js";
 import type { AiModelConfig } from "../types.js";
 import {
@@ -143,6 +145,8 @@ export interface KbTrainingDeps {
   runCli?: (prompt: string, options?: { timeoutMs?: number; teamId?: string }) => Promise<{ text: string; model: string }>;
   /** 测试注入点：默认走 callAiModel。 */
   callAi?: (config: AiModelConfig, prompt: string) => Promise<string>;
+  /** T16 二期（35 号执行记录）：调用方持有 store 时传入，AI 降级调用纳入统一账本；缺省不记账。 */
+  usageStore?: CrmStore;
 }
 
 export interface KbTrainingActor {
@@ -357,6 +361,8 @@ export async function executeKbTrainingRun(
 async function runAi(deps: KbTrainingDeps, prompt: string): Promise<string> {
   if (!deps.aiConfig) throw new Error("未配置可用的 CRM 模型");
   if (deps.callAi) return deps.callAi(deps.aiConfig, prompt);
+  // T16 二期（35 号执行记录）：有 usageStore 时走记账通道（purpose="business"），否则保持旧直调语义。
+  if (deps.usageStore) return callTrackedModel(deps.usageStore, deps.aiConfig, prompt, KB_AI_MAX_INPUT_CHARS);
   return callAiModel(deps.aiConfig, prompt, KB_AI_MAX_INPUT_CHARS);
 }
 

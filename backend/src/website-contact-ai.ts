@@ -1,5 +1,7 @@
 import { load } from "cheerio";
 import { callAiModel, extractJsonObject } from "./ai-model-runtime.js";
+import { callTrackedModel } from "./opc/model-usage-tracker.js";
+import type { CrmStore } from "./store.js";
 import type { AiModelConfig, ExtractedWebsiteContact } from "./types.js";
 
 export interface WebsiteContactAiPage {
@@ -146,9 +148,12 @@ export function validateAiWebsiteContacts(
   return contacts;
 }
 
+// T16 二期（35 号执行记录）：usageStore 由调用方（server-core websiteContactAiExtractor）传入时，
+// 官网联系方式 AI 调用纳入统一账本；缺省不记账（旧语义，测试注入路径不受影响）。
 export async function extractWebsitePublicContactsWithAi(
   config: AiModelConfig,
-  input: WebsiteContactAiInput
+  input: WebsiteContactAiInput,
+  usageStore?: CrmStore
 ) {
   const pages = input.pages.slice(0, 2).map((page) => ({
     sourceUrl: page.sourceUrl,
@@ -170,6 +175,8 @@ export async function extractWebsitePublicContactsWithAi(
     `官网主域名：${input.domain}`,
     ...promptPages
   ].join("\n\n");
-  const content = await callAiModel(config, prompt, 22_000, undefined, 110_000);
+  const content = usageStore
+    ? await callTrackedModel(usageStore, config, prompt, 22_000, { timeoutMs: 110_000 })
+    : await callAiModel(config, prompt, 22_000, undefined, 110_000);
   return validateAiWebsiteContacts(extractJsonObject(content), pages);
 }

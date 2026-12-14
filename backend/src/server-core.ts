@@ -32,10 +32,9 @@ import "./trade-document-ocr.js"; // 保持模块加载顺序与拆分前一致
 import { type TradeDocumentOcrProviderConfig } from "./trade-document-ocr.js";
 import "./tracking-provider.js"; // 保持模块加载顺序与拆分前一致
 import {
-  callAiModel,
-  callAiModelWithWebSearch,
   extractJsonObject
 } from "./ai-model-runtime.js";
+import { callTrackedModel, callTrackedModelWithWebSearch } from "./opc/model-usage-tracker.js";
 import "./customer-intake-parse.js"; // 保持模块加载顺序与拆分前一致
 import "./office-document-text.js"; // 保持模块加载顺序与拆分前一致
 import {
@@ -1797,7 +1796,7 @@ async function runNativeBackgroundResearchAngle(
     check: { providerId: `angle:${angle.id}`, providerName: angle.name, status, matchCount: 0, message }
   });
   try {
-    const result = await callAiModelWithWebSearch(config, backgroundResearchAnglePrompt(angle, context), 10_000, undefined, timeoutMs);
+    const result = await callTrackedModelWithWebSearch(getStore(), config, backgroundResearchAnglePrompt(angle, context), 10_000, { timeoutMs });
     const citations = result.citations.filter((item) => nativeResearchCitationAllowed(item.url));
     if (!result.usedSearch || !citations.length) {
       return emptyCheck("failed", result.usedSearch ? "执行了联网搜索但没有返回合规引用" : "该角度未触发联网搜索");
@@ -1934,7 +1933,7 @@ async function synthesizeBackgroundResearch(
     })
   ].join("\n");
   try {
-    const parsed = extractJsonObject(await callAiModel(config, prompt, 16_000)) as Record<string, unknown>;
+    const parsed = extractJsonObject(await callTrackedModel(getStore(), config, prompt, 16_000)) as Record<string, unknown>;
     return parsed && typeof parsed === "object" ? parsed : null;
   } catch {
     return null;
@@ -2325,7 +2324,7 @@ export async function buildBackgroundResearch(
       JSON.stringify({ entityType, company, country, facts, contacts: usefulContacts, sources, activities: activities.slice(0, 6), deals: deals.slice(0, 5) })
     ].join("\n");
     try {
-      const parsed = extractJsonObject(await callAiModel(config, prompt, 10000)) as Record<string, unknown>;
+      const parsed = extractJsonObject(await callTrackedModel(getStore(), config, prompt, 10000)) as Record<string, unknown>;
       applyResearchResult(parsed);
       engine = config.name || config.model;
     } catch {
@@ -3412,7 +3411,7 @@ async function writeOutreachLetter(options: {
   const config = getAiConfig(options.owner, "emailDraft");
   if (!config?.enabled || !config.apiKey) return null;
   try {
-    const parsed = extractJsonObject(await callAiModel(config, buildDevelopmentEmailPrompt(brief), 12000)) as Record<string, unknown>;
+    const parsed = extractJsonObject(await callTrackedModel(getStore(), config, buildDevelopmentEmailPrompt(brief), 12000)) as Record<string, unknown>;
     const body = typeof parsed.body === "string" ? parsed.body.trim() : "";
     if (!body) return null;
     return {
@@ -3778,7 +3777,7 @@ async function buildAgentDevelopmentEmail(actor: { id: string }, input: Record<s
           signature
         })
       ].join("\n");
-      const parsed = extractJsonObject(await callAiModel(config, prompt, 12_000)) as Record<string, unknown>;
+      const parsed = extractJsonObject(await callTrackedModel(getStore(), config, prompt, 12_000)) as Record<string, unknown>;
       if (typeof parsed.subject === "string" && parsed.subject.trim()) subject = parsed.subject.trim().slice(0, 160);
       if (typeof parsed.body === "string" && parsed.body.trim()) body = parsed.body.trim().slice(0, 6_000);
     } catch {
@@ -4948,13 +4947,7 @@ async function executeNativeContactResearch(
   try {
     const current = contactAttemptContext(candidateId, attemptId);
     if (!current) return;
-    const result = await callAiModelWithWebSearch(
-      config,
-      contactResearchPrompt(current.candidate),
-      10_000,
-      undefined,
-      50_000
-    );
+    const result = await callTrackedModelWithWebSearch(getStore(), config, contactResearchPrompt(current.candidate), 10_000, { timeoutMs: 50_000, runId: context.attempt.runId });
     context = contactAttemptContext(candidateId, attemptId);
     source = context && contactEnrichmentSource(context.attempt, "native_web_search");
     if (!context || !source) return;
@@ -5046,12 +5039,12 @@ async function ensureContactResearchWebsite(
     runId: `${context.attempt.runId}:contact-website`,
     search: config ? async ({ candidate, runId }) => {
       try {
-        const result = await callAiModelWithWebSearch(config, [
+        const result = await callTrackedModelWithWebSearch(getStore(), config, [
           `Find the official website for ${candidate.company}.`,
           `Country or region: ${candidate.country || "unknown"}.`,
           "Cite only the company's own official HTTPS website. Do not cite directories, social networks or marketplaces.",
           "Do not use China, Hong Kong, Macau or Taiwan websites. If uncertain, return no website."
-        ].join("\n"), 4_000, undefined, 40_000);
+        ].join("\n"), 4_000, { timeoutMs: 40_000, runId: `${runId}:contact-website` });
         return {
           providerId: "openai_web_search",
           records: result.usedSearch
@@ -6457,7 +6450,7 @@ export function getAiConfig(user: SessionUser, useCase?: AiUseCase) {
 export function websiteContactAiExtractor(user: SessionUser): WebsiteContactAiExtractor | undefined {
   const config = getAiConfig(user, "websiteParse");
   if (!config?.enabled || !config.apiKey || !config.baseUrl || !config.model) return undefined;
-  return (input) => extractWebsitePublicContactsWithAi(config, input);
+  return (input) => extractWebsitePublicContactsWithAi(config, input, getStore());
 }
 
 export function normalizeWebsite(raw: string) {

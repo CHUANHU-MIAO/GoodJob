@@ -171,7 +171,9 @@ export interface AgentTriggerEventRecord {
   createdAt: string;
 }
 
-export type AgentModelCallPurpose = "planning" | "evaluation";
+// T16 二期（35 号执行记录）新增 "business"：旁路直调 callAiModel 的业务用途调用（邮件草稿、
+// 会议纪要、背调、官网解析、搜客扩词、连接测试等）经 opc/model-usage-tracker 统一记账。
+export type AgentModelCallPurpose = "planning" | "evaluation" | "business";
 // T16 真实 usage 采集（24 号 §6.1 约束 3）：provider 响应携带 usage 时为 "provider"，否则回退估算 "estimated"。
 export type AgentModelUsageSource = "provider" | "estimated";
 export interface AgentModelCallRecord {

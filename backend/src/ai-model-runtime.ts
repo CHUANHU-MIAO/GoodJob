@@ -11,6 +11,8 @@ import {
   type RawLead
 } from "./provider-contract.js";
 import type { AiModelConfig } from "./types.js";
+import type { CrmStore } from "./store.js";
+import { recordTrackedModelCall, sidecarEstimatedTokens } from "./opc/model-usage-record.js";
 
 export const AI_MODEL_TIMEOUT_MS = 120_000;
 
@@ -636,6 +638,57 @@ export function extractJsonObject(content: string) {
   throw new Error("AI JSON missing or invalid");
 }
 
+// —— T16 二期旁路记账（35 号执行记录）：aiGenerateLeads 是获客候选生成的模型调用入口，
+// 之前完全不经账本。调用方（ai-search-provider → prospect-worker / lead-finder）持有 store 时
+// 传入 usageStore 即逐次落账 store.agentModelCalls（purpose="business"）；不传时行为与旧版完全一致。
+async function trackedSidecarWebSearchCall(
+  usageStore: CrmStore | undefined,
+  config: AiModelConfig,
+  prompt: string,
+  maxInputChars: number,
+  fetcher: ((url: string, init?: RequestInit) => Promise<globalThis.Response>) | undefined,
+  timeoutMs: number
+): Promise<AiWebSearchResult> {
+  if (!usageStore) return callAiModelWithWebSearch(config, prompt, maxInputChars, fetcher, timeoutMs);
+  const startedAt = Date.now();
+  const estimatedInputTokens = sidecarEstimatedTokens(prompt.slice(0, maxInputChars));
+  let usage: AiProviderUsage | null = null;
+  try {
+    const result = await callAiModelWithWebSearch(config, prompt, maxInputChars, fetcher, timeoutMs, (event) => {
+      usage = event;
+    });
+    recordTrackedModelCall(usageStore, config, "business", "", startedAt, true, usage as AiProviderUsage | null, result.content, "", estimatedInputTokens);
+    return result;
+  } catch (error) {
+    recordTrackedModelCall(usageStore, config, "business", "", startedAt, false, null, "", error instanceof Error ? error.message : "模型调用失败", estimatedInputTokens);
+    throw error;
+  }
+}
+
+async function trackedSidecarModelCall(
+  usageStore: CrmStore | undefined,
+  config: AiModelConfig,
+  prompt: string,
+  maxInputChars: number,
+  fetcher: ((url: string, init?: RequestInit) => Promise<globalThis.Response>) | undefined,
+  timeoutMs: number
+): Promise<string> {
+  if (!usageStore) return callAiModel(config, prompt, maxInputChars, fetcher, timeoutMs);
+  const startedAt = Date.now();
+  const estimatedInputTokens = sidecarEstimatedTokens(prompt.slice(0, maxInputChars));
+  let usage: AiProviderUsage | null = null;
+  try {
+    const content = await callAiModel(config, prompt, maxInputChars, fetcher, timeoutMs, (event) => {
+      usage = event;
+    });
+    recordTrackedModelCall(usageStore, config, "business", "", startedAt, true, usage as AiProviderUsage | null, content, "", estimatedInputTokens);
+    return content;
+  } catch (error) {
+    recordTrackedModelCall(usageStore, config, "business", "", startedAt, false, null, "", error instanceof Error ? error.message : "模型调用失败", estimatedInputTokens);
+    throw error;
+  }
+}
+
 export async function aiGenerateLeads(
   query: LeadQuery,
   config: AiModelConfig,
@@ -643,7 +696,9 @@ export async function aiGenerateLeads(
     url: string,
     init?: RequestInit
   ) => Promise<globalThis.Response>,
-  timeoutMs = AI_MODEL_TIMEOUT_MS
+  timeoutMs = AI_MODEL_TIMEOUT_MS,
+  // T16 二期（35 号执行记录）：调用方持有 CrmStore 时传入，内部模型调用逐次记账；缺省不记账（旧语义）。
+  usageStore?: CrmStore
 ): Promise<RawLead[]> {
   const count = Math.min(query.limit, 12);
   const prompt = [
@@ -680,27 +735,15 @@ export async function aiGenerateLeads(
       "officialWebsite 只能填写搜索引用中出现的企业官网 URL；没有对应引用就留空。",
       "不要把目录、社交平台、新闻、百科或经销商页面当作企业官网。"
     ].join("\n");
-    let webResult = await callAiModelWithWebSearch(
-      config,
-      webInstruction,
-      4_000,
-      fetcher,
-      timeoutMs
-    );
+    let webResult = await trackedSidecarWebSearchCall(usageStore, config, webInstruction, 4_000, fetcher, timeoutMs);
     if (!webResult.usedSearch || !webResult.citations.length) {
       // 中转站/上游偶发返回不带 url_citation 注解的响应（间歇性劣化）。
       // 单次失败就判死会浪费整次搜客运行，这里带强化指令重试一次。
-      webResult = await callAiModelWithWebSearch(
-        config,
-        [
+      webResult = await trackedSidecarWebSearchCall(usageStore, config, [
           webInstruction,
           "上一次响应没有携带 Web Search 的 url_citation 引用注解，系统无法采信任何官网。",
           "请务必先调用 Web Search 工具，再基于本次搜索返回的来源生成候选公司；最终输出中的每个网址都必须能在本次搜索结果的 url_citation 注解中找到。"
-        ].join("\n"),
-        4_000,
-        fetcher,
-        timeoutMs
-      );
+        ].join("\n"), 4_000, fetcher, timeoutMs);
     }
     if (!webResult.usedSearch || !webResult.citations.length) {
       throw new ProviderContractError({
@@ -715,13 +758,7 @@ export async function aiGenerateLeads(
     content = webResult.content;
     citedWebsites = webResult.citations.map((item) => item.url);
   } else {
-    content = await callAiModel(
-      config,
-      prompt,
-      4_000,
-      fetcher,
-      timeoutMs
-    );
+    content = await trackedSidecarModelCall(usageStore, config, prompt, 4_000, fetcher, timeoutMs);
   }
   let parsed: { companies?: unknown };
   try {

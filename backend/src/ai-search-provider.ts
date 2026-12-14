@@ -3,6 +3,7 @@ import {
   defineProvider,
   type LeadQuery
 } from "./provider-contract.js";
+import type { CrmStore } from "./store.js";
 import type { AiModelConfig } from "./types.js";
 
 export const AI_SEARCH_ADAPTER_VERSION = "ai-search-control-v1";
@@ -16,7 +17,8 @@ export function aiSearchTimeoutMs() {
     : 150_000;
 }
 
-export function createAiSearchProvider(config: AiModelConfig) {
+// T16 二期（35 号执行记录）：调用方持有 CrmStore 时传入，AI 搜索的模型调用逐次记账；缺省不记账（旧语义）。
+export function createAiSearchProvider(config: AiModelConfig, usageStore?: CrmStore) {
   const base = new URL(config.baseUrl);
   const fullEndpoint = /\/(?:chat\/completions|messages)$/iu.test(base.pathname);
   const basePath = fullEndpoint || base.pathname.endsWith("/")
@@ -56,7 +58,8 @@ export function createAiSearchProvider(config: AiModelConfig) {
         legacyQuery,
         { ...config, apiKey: credential.apiKey },
         (url, init) => tools.http.fetch(url, init),
-        aiSearchTimeoutMs()
+        aiSearchTimeoutMs(),
+        usageStore
       );
       return {
         records,

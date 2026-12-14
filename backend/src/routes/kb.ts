@@ -193,7 +193,7 @@ export function registerKbRoutes(app: Express) {
       actor,
       spec,
       kbId: knowledgeBase.id,
-      deps: { assets, aiConfig: kbAiConfigFor(req.user!) }
+      deps: { assets, aiConfig: kbAiConfigFor(req.user!), usageStore: getStore() }
     });
     await linkKnowledgeBaseToRun(knowledgeBase.id, run.id, actor.teamId, actor.id);
     // 批次4: 新建库后原「启用清单推给插件」通道已随 WhatsApp 插件移除删除（21号评估4.1批准）；
