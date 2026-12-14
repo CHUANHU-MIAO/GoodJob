@@ -326,6 +326,10 @@ const jsonBodyOptions = {
     if (String(req.url || "").split("?")[0] === "/api/website-leads") {
       (req as typeof req & { websiteLeadRawBody?: Buffer }).websiteLeadRawBody = Buffer.from(buffer);
     }
+    // T13 n8n 回调：签名为身份闸门，必须拿到原始字节；缺失时路由直接 401，不重序列化兜底。
+    if (String(req.url || "").split("?")[0] === "/api/n8n/callbacks") {
+      (req as typeof req & { n8nRawBody?: Buffer }).n8nRawBody = Buffer.from(buffer);
+    }
   }
 };
 const defaultJsonParser = express.json({ ...jsonBodyOptions, limit: process.env.JSON_BODY_LIMIT || "3mb" });
