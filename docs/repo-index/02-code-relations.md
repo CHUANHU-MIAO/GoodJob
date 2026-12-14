@@ -243,7 +243,7 @@
 
 | 日期 | 触发 commit | 更新范围 | 执行 Agent |
 | --- | --- | --- | --- |
-| 2026-12-13 | 待补登（本次修订，HEAD `68d810a` 工作区修改） | §1.1 注册数校正：server.ts 实测注册 25 个 `register*Routes` + registerSwagger（原登记 29 与实测不符，26 号 C-11）；§1.2 #30 与 §4.2 标注 duplicates.ts（`registerDuplicateRoutes`）无调用方、未注册，`/api/duplicates/check` 当前不可达 | 文档治理 Agent（general-purpose-1） |
+| 2026-12-13 | `94e2b70057bfb017e73ee46458c33f2422711769`（冻结批次，2026-12-14） | §1.1 注册数校正：server.ts 实测注册 25 个 `register*Routes` + registerSwagger（原登记 29 与实测不符，26 号 C-11）；§1.2 #30 与 §4.2 标注 duplicates.ts（`registerDuplicateRoutes`）无调用方、未注册，`/api/duplicates/check` 当前不可达 | 文档治理 Agent（general-purpose-1） |
 | 2026-12-13 | `fa12919467ceeace719eb3279503c6127c0fd6a2`（批次2） | 路由注册表变化：lead-ads.ts(#13)、social.ts(#15) 标注批次2移除，路由文件 30→28；iam.ts 平台运营端点 `/api/platform/v1/*` 移除；前端视图模块 social/wecom/lead-ads 删除、platform-approvals 移除平台运维层 | 批次2 执行 Agent |
 | 2026-12-13 | `1b81049ec87b55cce05357d1f8b89e3972c1ded7`（缺陷修复批） | Agent 操作契约：注册 `POST /api/lead-finder/excel-imports`（filename+contentBase64，补 task.id 完成证据）；runner 三个 CLI 适配器 spawn 统一走 src/cli-spawn.ts（Windows .mjs 包装，调用关系不变） | 主控 |
 | 2026-12-13 | `47e8340c843d7dcf524c027d4bc1137ff7a60a6b`（批次3） | 路由注册表：commission.ts(#16)、knowledge-exams.ts(#19) 标注批次3移除，新增 knowledge-governance.ts(#19a, 11 端点)；agent.ts 66→54 端点（移除 customer-maintenance/sales-* 组）；server-core 轮询表移除 CustomerMaintenanceRunner/SalesTrainingRunner；前端模块清单 53→50（移除 commission/exams/sales-training/sales-skill-center，新增 database-maintenance-core.ts）；data-view 视图区块 commission/exam/question-bank/maintenance-center/sales-distillation/sales-skill-center 整块注释（标"批次3"）；agent-api-contracts 移除考试 19 条与提成 11 条契约；Agent 目标域/契约/导航修剪 sales-training、distillation、exam、commission | 批次3 执行 Agent |
