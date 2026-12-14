@@ -25,8 +25,8 @@
  *
  * 明确不做：
  * - 不挂载 server.ts 路由（挂载随后续集成统一进行）；
- * - 不建表/DDL（镜像/对账/事件/终态记录全部 memory store；MySQL 仅接口层预留抛错，
- *   字段草案常量登记供评审）；
+ * - 不建表/DDL（镜像/对账/事件/终态表由 mysql-store.ts ensureSchema 统一创建，
+ *   本模块 MySQL 实现复用调用方连接池，不执行任何 SQL/DDL）；
  * - 不触碰 ai-agent.ts / server.ts / 已交付 opc 文件（agent-registry / agent-supervisor /
  *   n8n-adapter-types / outbound-mail-gateway / agent-model-governance 只读复用）；
  * - 不重构既有监控散落点（清单见 docs/goodjob-assessment/33-t15-monitor.md §6）；
@@ -166,18 +166,18 @@ export type OpcMonitorMissionStateReader = (missionRunId: string) => { status: s
 
 export interface OpcMonitorStore {
   mode: "memory" | "mysql";
-  listEvents(): OpcMonitorEvent[];
-  saveEvent(event: OpcMonitorEvent): void;
-  findEventByEventId(eventId: string): OpcMonitorEvent | undefined;
-  listTerminalEvents(): OpcMissionTerminalEvent[];
-  saveTerminalEvent(event: OpcMissionTerminalEvent): void;
-  findTerminalByMissionRunId(missionRunId: string): OpcMissionTerminalEvent | undefined;
-  listMirrors(): OpcN8nMirrorRecord[];
-  findMirrorByWorkflowRunId(workflowRunId: string): OpcN8nMirrorRecord | undefined;
-  saveMirror(record: OpcN8nMirrorRecord): void;
-  listReconciliationEntries(): OpcMonitorReconciliationEntry[];
-  saveReconciliationEntry(entry: OpcMonitorReconciliationEntry): void;
-  findReconciliationEntryById(id: string): OpcMonitorReconciliationEntry | undefined;
+  listEvents(): Promise<OpcMonitorEvent[]>;
+  saveEvent(event: OpcMonitorEvent): Promise<void>;
+  findEventByEventId(eventId: string): Promise<OpcMonitorEvent | undefined>;
+  listTerminalEvents(): Promise<OpcMissionTerminalEvent[]>;
+  saveTerminalEvent(event: OpcMissionTerminalEvent): Promise<void>;
+  findTerminalByMissionRunId(missionRunId: string): Promise<OpcMissionTerminalEvent | undefined>;
+  listMirrors(): Promise<OpcN8nMirrorRecord[]>;
+  findMirrorByWorkflowRunId(workflowRunId: string): Promise<OpcN8nMirrorRecord | undefined>;
+  saveMirror(record: OpcN8nMirrorRecord): Promise<void>;
+  listReconciliationEntries(): Promise<OpcMonitorReconciliationEntry[]>;
+  saveReconciliationEntry(entry: OpcMonitorReconciliationEntry): Promise<void>;
+  findReconciliationEntryById(id: string): Promise<OpcMonitorReconciliationEntry | undefined>;
 }
 
 export function createMemoryOpcMonitorStore(): OpcMonitorStore {
@@ -187,83 +187,298 @@ export function createMemoryOpcMonitorStore(): OpcMonitorStore {
   const reconciliationEntries: OpcMonitorReconciliationEntry[] = [];
   return {
     mode: "memory",
-    listEvents() {
+    async listEvents() {
       return events;
     },
-    saveEvent(event) {
-      events.unshift(event);
+    async saveEvent(event) {
+      // 按 id upsert：重放路径会对既有条目标注 replayed 后回写，不能重复追加
+      const index = events.findIndex((item) => item.id === event.id);
+      if (index >= 0) events[index] = event;
+      else events.unshift(event);
     },
-    findEventByEventId(eventId) {
+    async findEventByEventId(eventId) {
       return events.find((item) => item.eventId === eventId);
     },
-    listTerminalEvents() {
+    async listTerminalEvents() {
       return terminalEvents;
     },
-    saveTerminalEvent(event) {
+    async saveTerminalEvent(event) {
       const index = terminalEvents.findIndex((item) => item.id === event.id);
       if (index >= 0) terminalEvents[index] = event;
       else terminalEvents.unshift(event);
     },
-    findTerminalByMissionRunId(missionRunId) {
+    async findTerminalByMissionRunId(missionRunId) {
       return terminalEvents.find((item) => item.missionRunId === missionRunId);
     },
-    listMirrors() {
+    async listMirrors() {
       return mirrors;
     },
-    findMirrorByWorkflowRunId(workflowRunId) {
+    async findMirrorByWorkflowRunId(workflowRunId) {
       return mirrors.find((item) => item.workflowRunId === workflowRunId);
     },
-    saveMirror(record) {
+    async saveMirror(record) {
       const index = mirrors.findIndex((item) => item.workflowRunId === record.workflowRunId);
       if (index >= 0) mirrors[index] = record;
       else mirrors.unshift(record);
     },
-    listReconciliationEntries() {
+    async listReconciliationEntries() {
       return reconciliationEntries;
     },
-    saveReconciliationEntry(entry) {
+    async saveReconciliationEntry(entry) {
       const index = reconciliationEntries.findIndex((item) => item.id === entry.id);
       if (index >= 0) reconciliationEntries[index] = entry;
       else reconciliationEntries.unshift(entry);
     },
-    findReconciliationEntryById(id) {
+    async findReconciliationEntryById(id) {
       return reconciliationEntries.find((item) => item.id === id);
     }
   };
 }
 
-export const OPC_AGENT_MONITOR_MYSQL_NOT_IMPLEMENTED =
-  "opc Agent Monitor MySQL 实现未启用：opc_* 表（opc_n8n_observed_mirror / opc_monitor_reconciliation"
-  + " / opc_monitor_event_log / opc_mission_terminal_event）待 T10/T14/T16 字段设计评审后另行创建"
-  + "（11 清单硬约束：不提前建表），当前仅 memory 实现可用";
+// ---------------------------------------------------------------------------
+// MySQL 实现（36 号已建 opc_n8n_observed_mirror / opc_monitor_reconciliation /
+// opc_monitor_event_log / opc_mission_terminal_event 表，DDL 见 mysql-store.ts
+// ensureSchema；与 agent-registry.ts / agent-supervisor.ts 的 MySQL 实现同构：
+// 复用调用方连接池，不自建连接、不执行 DDL、UTC 会话落库）
+// ---------------------------------------------------------------------------
 
-/** MySQL 接口层预留：接口已定型，实现留空（全部方法抛 not-implemented），不执行任何 DDL。 */
-export function createMysqlOpcMonitorStore(): OpcMonitorStore {
-  const notImplemented = () => {
-    throw new Error(OPC_AGENT_MONITOR_MYSQL_NOT_IMPLEMENTED);
-  };
+/**
+ * DATETIME(3) → ISO 字符串。与 n8n-adapter.ts / agent-registry.ts 的 toIso 同构：
+ * 连接池以 UTC 会话写入（SET time_zone='+00:00'），读回按 UTC 解释，避免已知时区错位。
+ */
+function toIso(value: unknown): string {
+  if (!value) return new Date().toISOString();
+  if (value instanceof Date) return value.toISOString();
+  const text = String(value);
+  const date = new Date(text.includes("T") || text.includes("Z") ? text : `${text.replace(" ", "T")}Z`);
+  return Number.isNaN(date.getTime()) ? new Date().toISOString() : date.toISOString();
+}
+
+/** ISO 字符串 → Date（写入 DATETIME(3)，由 UTC 会话落库；空串/null → null）。 */
+function toMysqlDateOrNull(iso: string): Date | null {
+  if (!iso) return null;
+  const date = new Date(iso);
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
+function toMysqlDate(iso: string): Date {
+  return toMysqlDateOrNull(iso) ?? new Date();
+}
+
+type MysqlRow = Record<string, unknown>;
+
+function mapMonitorEventRow(row: MysqlRow): OpcMonitorEvent {
   return {
-    mode: "mysql",
-    listEvents: notImplemented,
-    saveEvent: notImplemented,
-    findEventByEventId: notImplemented,
-    listTerminalEvents: notImplemented,
-    saveTerminalEvent: notImplemented,
-    findTerminalByMissionRunId: notImplemented,
-    listMirrors: notImplemented,
-    findMirrorByWorkflowRunId: notImplemented,
-    saveMirror: notImplemented,
-    listReconciliationEntries: notImplemented,
-    saveReconciliationEntry: notImplemented,
-    findReconciliationEntryById: notImplemented
+    id: String(row.id),
+    at: toIso(row.at),
+    teamId: String(row.team_id),
+    kind: String(row.kind) as OpcMonitorEventKind,
+    eventId: String(row.event_id ?? ""),
+    replayed: Boolean(row.replayed),
+    workflowRunId: String(row.workflow_run_id ?? ""),
+    missionRunId: String(row.mission_run_id ?? ""),
+    agentTaskId: String(row.agent_task_id ?? ""),
+    refId: String(row.ref_id ?? ""),
+    summary: String(row.summary ?? "")
   };
 }
 
-/** 存储解析：CRM_STORE=mysql 时返回 MySQL 接口层预留实现（使用时会抛出说明性错误）。 */
+function mapTerminalEventRow(row: MysqlRow): OpcMissionTerminalEvent {
+  return {
+    id: String(row.id),
+    occurredAt: toIso(row.occurred_at),
+    teamId: String(row.team_id),
+    missionRunId: String(row.mission_run_id),
+    agentTaskId: String(row.agent_task_id ?? ""),
+    workflowRunId: String(row.workflow_run_id ?? ""),
+    outcome: String(row.outcome) as OpcMissionTerminalEvent["outcome"],
+    reason: String(row.reason ?? ""),
+    source: String(row.source) as OpcMissionTerminalEvent["source"],
+    supervisorDispatchId: String(row.supervisor_dispatch_id ?? ""),
+    supervisorAction: String(row.supervisor_action ?? "") as OpcMissionTerminalEvent["supervisorAction"],
+    supervisorEscalationId: String(row.supervisor_escalation_id ?? "")
+  };
+}
+
+function mapMirrorRow(row: MysqlRow): OpcN8nMirrorRecord {
+  return {
+    id: String(row.id),
+    teamId: String(row.team_id),
+    workflowRunId: String(row.workflow_run_id),
+    n8nExecutionId: String(row.n8n_execution_id ?? ""),
+    workflowCode: String(row.workflow_code ?? ""),
+    missionId: String(row.mission_run_id ?? ""),
+    agentTaskId: String(row.agent_task_id ?? ""),
+    observedN8nStatus: (row.observed_n8n_status ?? null) as OpcN8nMirrorRecord["observedN8nStatus"],
+    observedAt: row.observed_at ? toIso(row.observed_at) : null,
+    frozen: Boolean(row.frozen),
+    frozenReason: String(row.frozen_reason ?? ""),
+    lastEventType: (row.last_event_type || null) as OpcN8nMirrorRecord["lastEventType"],
+    lastEventAt: row.last_event_at ? toIso(row.last_event_at) : null,
+    costUsageRef: String(row.cost_usage_ref ?? ""),
+    createdAt: toIso(row.created_at),
+    updatedAt: toIso(row.updated_at)
+  };
+}
+
+function mapReconciliationRow(row: MysqlRow): OpcMonitorReconciliationEntry {
+  return {
+    id: String(row.id),
+    teamId: String(row.team_id),
+    workflowRunId: String(row.workflow_run_id),
+    missionRunId: String(row.mission_run_id ?? ""),
+    kind: String(row.kind) as OpcMonitorReconciliationEntry["kind"],
+    n8nObservedValue: String(row.n8n_observed_value ?? ""),
+    goodJobObservedValue: String(row.goodjob_observed_value ?? ""),
+    detectedAt: toIso(row.detected_at),
+    resolution: String(row.resolution) as OpcMonitorReconciliationEntry["resolution"],
+    resolvedBy: String(row.resolved_by ?? ""),
+    resolvedAt: row.resolved_at ? toIso(row.resolved_at) : "",
+    note: String(row.note ?? "")
+  };
+}
+
+/**
+ * MySQL 实现（36 号已建表，见上）。使用调用方传入的连接池，不自建连接、不执行 DDL。
+ * 四表均为标量列（无 JSON 列消费者），全部走 mapXxx 标量映射。
+ */
+export function createMysqlOpcMonitorStore(
+  pool: import("mysql2/promise").Pool
+): OpcMonitorStore {
+  return {
+    mode: "mysql",
+    async listEvents() {
+      const [rows] = await pool.query("SELECT * FROM opc_monitor_event_log ORDER BY at DESC");
+      return (rows as MysqlRow[]).map(mapMonitorEventRow);
+    },
+    async saveEvent(event) {
+      await pool.query(
+        `INSERT INTO opc_monitor_event_log
+          (id, at, team_id, kind, event_id, replayed, workflow_run_id, mission_run_id, agent_task_id, ref_id, summary)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON DUPLICATE KEY UPDATE replayed = VALUES(replayed)`,
+        [
+          event.id, toMysqlDate(event.at), event.teamId, event.kind, event.eventId,
+          event.replayed ? 1 : 0, event.workflowRunId, event.missionRunId, event.agentTaskId,
+          event.refId, event.summary
+        ]
+      );
+    },
+    async findEventByEventId(eventId) {
+      const [rows] = await pool.query(
+        "SELECT * FROM opc_monitor_event_log WHERE event_id = ? ORDER BY at DESC LIMIT 1",
+        [eventId]
+      );
+      const row = (rows as MysqlRow[])[0];
+      return row ? mapMonitorEventRow(row) : undefined;
+    },
+    async listTerminalEvents() {
+      const [rows] = await pool.query("SELECT * FROM opc_mission_terminal_event ORDER BY occurred_at DESC");
+      return (rows as MysqlRow[]).map(mapTerminalEventRow);
+    },
+    async saveTerminalEvent(event) {
+      await pool.query(
+        `INSERT INTO opc_mission_terminal_event
+          (id, occurred_at, team_id, mission_run_id, agent_task_id, workflow_run_id, outcome,
+           reason, source, supervisor_dispatch_id, supervisor_action, supervisor_escalation_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON DUPLICATE KEY UPDATE
+          outcome = VALUES(outcome), reason = VALUES(reason),
+          supervisor_action = VALUES(supervisor_action),
+          supervisor_escalation_id = VALUES(supervisor_escalation_id)`,
+        [
+          event.id, toMysqlDate(event.occurredAt), event.teamId, event.missionRunId,
+          event.agentTaskId, event.workflowRunId, event.outcome, event.reason, event.source,
+          event.supervisorDispatchId, event.supervisorAction, event.supervisorEscalationId
+        ]
+      );
+    },
+    async findTerminalByMissionRunId(missionRunId) {
+      const [rows] = await pool.query(
+        "SELECT * FROM opc_mission_terminal_event WHERE mission_run_id = ? ORDER BY occurred_at DESC LIMIT 1",
+        [missionRunId]
+      );
+      const row = (rows as MysqlRow[])[0];
+      return row ? mapTerminalEventRow(row) : undefined;
+    },
+    async listMirrors() {
+      const [rows] = await pool.query("SELECT * FROM opc_n8n_observed_mirror ORDER BY updated_at DESC");
+      return (rows as MysqlRow[]).map(mapMirrorRow);
+    },
+    async findMirrorByWorkflowRunId(workflowRunId) {
+      const [rows] = await pool.query(
+        "SELECT * FROM opc_n8n_observed_mirror WHERE workflow_run_id = ? LIMIT 1",
+        [workflowRunId]
+      );
+      const row = (rows as MysqlRow[])[0];
+      return row ? mapMirrorRow(row) : undefined;
+    },
+    async saveMirror(record) {
+      await pool.query(
+        `INSERT INTO opc_n8n_observed_mirror
+          (id, team_id, workflow_run_id, n8n_execution_id, workflow_code, mission_run_id, agent_task_id,
+           observed_n8n_status, observed_at, frozen, frozen_reason, last_event_type, last_event_at,
+           cost_usage_ref, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON DUPLICATE KEY UPDATE
+          n8n_execution_id = VALUES(n8n_execution_id), workflow_code = VALUES(workflow_code),
+          mission_run_id = VALUES(mission_run_id), agent_task_id = VALUES(agent_task_id),
+          observed_n8n_status = VALUES(observed_n8n_status), observed_at = VALUES(observed_at),
+          frozen = VALUES(frozen), frozen_reason = VALUES(frozen_reason),
+          last_event_type = VALUES(last_event_type), last_event_at = VALUES(last_event_at),
+          cost_usage_ref = VALUES(cost_usage_ref), updated_at = VALUES(updated_at)`,
+        [
+          record.id, record.teamId, record.workflowRunId, record.n8nExecutionId || null,
+          record.workflowCode, record.missionId || null, record.agentTaskId || null,
+          record.observedN8nStatus, toMysqlDateOrNull(record.observedAt || ""),
+          record.frozen ? 1 : 0, record.frozenReason, record.lastEventType,
+          toMysqlDateOrNull(record.lastEventAt || ""), record.costUsageRef || null,
+          toMysqlDate(record.createdAt), toMysqlDate(record.updatedAt)
+        ]
+      );
+    },
+    async listReconciliationEntries() {
+      const [rows] = await pool.query("SELECT * FROM opc_monitor_reconciliation ORDER BY detected_at DESC");
+      return (rows as MysqlRow[]).map(mapReconciliationRow);
+    },
+    async saveReconciliationEntry(entry) {
+      await pool.query(
+        `INSERT INTO opc_monitor_reconciliation
+          (id, team_id, workflow_run_id, mission_run_id, kind, n8n_observed_value, goodjob_observed_value,
+           detected_at, resolution, resolved_by, resolved_at, note)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON DUPLICATE KEY UPDATE
+          resolution = VALUES(resolution), resolved_by = VALUES(resolved_by),
+          resolved_at = VALUES(resolved_at), note = VALUES(note)`,
+        [
+          entry.id, entry.teamId, entry.workflowRunId, entry.missionRunId, entry.kind,
+          entry.n8nObservedValue, entry.goodJobObservedValue, toMysqlDate(entry.detectedAt),
+          entry.resolution, entry.resolvedBy, toMysqlDateOrNull(entry.resolvedAt || ""), entry.note
+        ]
+      );
+    },
+    async findReconciliationEntryById(id) {
+      const [rows] = await pool.query(
+        "SELECT * FROM opc_monitor_reconciliation WHERE id = ? LIMIT 1",
+        [id]
+      );
+      const row = (rows as MysqlRow[])[0];
+      return row ? mapReconciliationRow(row) : undefined;
+    }
+  };
+}
+
+/**
+ * 存储解析：CRM_STORE=mysql 时需调用方显式传入连接池
+ * （见 createMysqlOpcMonitorStore(pool)；与 resolveOpcAgentRegistryStore 同构）。
+ */
 export function resolveOpcMonitorStore(): OpcMonitorStore {
-  return process.env.CRM_STORE === "mysql"
-    ? createMysqlOpcMonitorStore()
-    : createMemoryOpcMonitorStore();
+  if (process.env.CRM_STORE === "mysql") {
+    throw new Error(
+      "opc Agent Monitor MySQL 实现需要 mysql2 连接池（createMysqlOpcMonitorStore(pool)）"
+    );
+  }
+  return createMemoryOpcMonitorStore();
 }
 
 // ---------------------------------------------------------------------------
@@ -340,7 +555,7 @@ function actorCanRead(actor: SessionUser, teamId: string): boolean {
   return actor.teamId === teamId || actor.role === "super_admin";
 }
 
-function appendEvent(
+async function appendEvent(
   monitor: OpcMonitorStore,
   input: {
     teamId: string;
@@ -352,12 +567,13 @@ function appendEvent(
     refId?: string;
     summary: string;
   }
-): OpcMonitorEvent {
+): Promise<OpcMonitorEvent> {
   const eventId = input.eventId?.trim() || `opme_${randomUUID()}`;
-  const existing = monitor.findEventByEventId(eventId);
+  const existing = await monitor.findEventByEventId(eventId);
   if (existing) {
     // 重放：不追加第二条业务事件，仅在原条目标注（29 号 §2.3 重放语义）
     existing.replayed = true;
+    await monitor.saveEvent(existing);
     return existing;
   }
   const event: OpcMonitorEvent = {
@@ -373,16 +589,16 @@ function appendEvent(
     refId: input.refId || "",
     summary: input.summary.slice(0, 600)
   };
-  monitor.saveEvent(event);
+  await monitor.saveEvent(event);
   return event;
 }
 
-function upsertMirrorSkeleton(
+async function upsertMirrorSkeleton(
   monitor: OpcMonitorStore,
   teamId: string,
   workflowRunId: string
-): OpcN8nMirrorRecord {
-  const existing = monitor.findMirrorByWorkflowRunId(workflowRunId);
+): Promise<OpcN8nMirrorRecord> {
+  const existing = await monitor.findMirrorByWorkflowRunId(workflowRunId);
   if (existing) return existing;
   const now = nowIso();
   const mirror: OpcN8nMirrorRecord = {
@@ -403,30 +619,30 @@ function upsertMirrorSkeleton(
     createdAt: now,
     updatedAt: now
   };
-  monitor.saveMirror(mirror);
+  await monitor.saveMirror(mirror);
   return mirror;
 }
 
-function findDispatchByMissionRunId(
+async function findDispatchByMissionRunId(
   supervisor: OpcSupervisorStore,
   teamId: string,
   missionRunId: string
-): OpcSupervisorDispatchRecord | undefined {
-  return supervisor.listDispatches()
+): Promise<OpcSupervisorDispatchRecord | undefined> {
+  return (await supervisor.listDispatches())
     .find((item) => item.teamId === teamId && item.missionRunId === missionRunId);
 }
 
-function latestTerminalEventForMission(
+async function latestTerminalEventForMission(
   monitor: OpcMonitorStore,
   teamId: string,
   missionRunId: string
-): OpcMissionTerminalEvent | undefined {
-  return monitor.listTerminalEvents()
+): Promise<OpcMissionTerminalEvent | undefined> {
+  return (await monitor.listTerminalEvents())
     .filter((item) => item.teamId === teamId && item.missionRunId === missionRunId)
     .sort((left, right) => right.occurredAt.localeCompare(left.occurredAt))[0];
 }
 
-function recordConflict(
+async function recordConflict(
   monitor: OpcMonitorStore,
   mirror: OpcN8nMirrorRecord,
   input: {
@@ -436,12 +652,12 @@ function recordConflict(
     missionRunId: string;
     reason: string;
   }
-): OpcMonitorReconciliationEntry {
+): Promise<OpcMonitorReconciliationEntry> {
   // 29 号 §5.2 规则 2：冻结镜像更新、保留双方原始值、生成对账条目；last-writer-wins 禁止
   mirror.frozen = true;
   mirror.frozenReason = input.reason.slice(0, 300);
   mirror.updatedAt = nowIso();
-  monitor.saveMirror(mirror);
+  await monitor.saveMirror(mirror);
   const entry: OpcMonitorReconciliationEntry = {
     id: `opcr_${randomUUID()}`,
     teamId: mirror.teamId,
@@ -456,8 +672,8 @@ function recordConflict(
     resolvedAt: "",
     note: input.reason.slice(0, 500)
   };
-  monitor.saveReconciliationEntry(entry);
-  appendEvent(monitor, {
+  await monitor.saveReconciliationEntry(entry);
+  await appendEvent(monitor, {
     teamId: mirror.teamId,
     kind: "n8n_observation",
     workflowRunId: mirror.workflowRunId,
@@ -473,10 +689,10 @@ function recordConflict(
 // ---------------------------------------------------------------------------
 
 /** 接收 Supervisor 审计事件（只读复制进统一事件日志；不修改 Supervisor 任何记录）。 */
-export function ingestOpcMonitorSupervisorAuditEvent(
+export async function ingestOpcMonitorSupervisorAuditEvent(
   monitor: OpcMonitorStore,
   event: OpcSupervisorAuditEvent
-): OpcMonitorEvent {
+): Promise<OpcMonitorEvent> {
   if (!event || typeof event.id !== "string" || !event.id || typeof event.teamId !== "string" || !event.teamId) {
     throw new Error("Supervisor 审计事件缺少 id/teamId，拒绝接入");
   }
@@ -503,12 +719,12 @@ export function ingestOpcMonitorSupervisorAuditEvent(
  *   不回滚任何 GoodJob 侧状态；语义一致时允许镜像照常更新；
  * - 镜像已冻结期间：事件照常入日志，镜像字段不更新（直至对账 resolved 解冻）。
  */
-export function applyOpcMonitorN8nObservation(
+export async function applyOpcMonitorN8nObservation(
   monitor: OpcMonitorStore,
   rawInput: unknown
-): { mirror: OpcN8nMirrorRecord; conflict: OpcMonitorReconciliationEntry | null; frozenSuppressed: boolean } {
+): Promise<{ mirror: OpcN8nMirrorRecord; conflict: OpcMonitorReconciliationEntry | null; frozenSuppressed: boolean }> {
   const input = n8nObservationInputSchema.parse(rawInput);
-  const mirror = upsertMirrorSkeleton(monitor, input.teamId, input.workflowRunId);
+  const mirror = await upsertMirrorSkeleton(monitor, input.teamId, input.workflowRunId);
   if (input.teamId !== mirror.teamId) throw new Error("workflowRunId 已归属其他团队，拒绝跨团队镜像写入");
   if (input.n8nExecutionId && !mirror.n8nExecutionId) mirror.n8nExecutionId = input.n8nExecutionId;
   if (input.workflowCode && !mirror.workflowCode) mirror.workflowCode = input.workflowCode;
@@ -522,7 +738,7 @@ export function applyOpcMonitorN8nObservation(
   const current = mirror.observedN8nStatus;
   if (mirror.frozen) {
     frozenSuppressed = true;
-    appendEvent(monitor, {
+    await appendEvent(monitor, {
       teamId: input.teamId,
       kind: "n8n_observation",
       eventId: input.eventType ? `${input.workflowRunId}|${input.eventType}|${occurredAt}` : undefined,
@@ -535,13 +751,13 @@ export function applyOpcMonitorN8nObservation(
     mirror.lastEventType = input.eventType ?? mirror.lastEventType;
     mirror.lastEventAt = occurredAt;
     mirror.updatedAt = nowIso();
-    monitor.saveMirror(mirror);
+    await monitor.saveMirror(mirror);
     return { mirror, conflict: null, frozenSuppressed };
   }
 
   // 冲突 A：n8n 侧互斥终态（29 号 §5.2 规则 2 场景 2）
   if (isTerminalMirrorStatus(String(current)) && isTerminalMirrorStatus(mapped) && mapped !== current) {
-    conflict = recordConflict(monitor, mirror, {
+    conflict = await recordConflict(monitor, mirror, {
       kind: "n8n_vs_n8n_terminal",
       n8nObservedValue: String(mapped),
       goodJobObservedValue: "",
@@ -553,14 +769,14 @@ export function applyOpcMonitorN8nObservation(
 
   // 冲突 B：n8n 终态 vs GoodJob 侧 Mission 终态记录矛盾
   if (isTerminalMirrorStatus(mapped) && mirror.missionId) {
-    const terminal = latestTerminalEventForMission(monitor, input.teamId, mirror.missionId);
+    const terminal = await latestTerminalEventForMission(monitor, input.teamId, mirror.missionId);
     if (terminal && terminal.outcome !== "timeout_unknown") {
       const contradictory =
         (["failed", "crashed"].includes(mapped) && terminal.outcome === "succeeded")
         || (mapped === "succeeded" && terminal.outcome === "failed")
         || (mapped === "canceled" && ["succeeded", "failed"].includes(terminal.outcome));
       if (contradictory) {
-        conflict = recordConflict(monitor, mirror, {
+        conflict = await recordConflict(monitor, mirror, {
           kind: "n8n_vs_goodjob_terminal",
           n8nObservedValue: String(mapped),
           goodJobObservedValue: terminal.outcome,
@@ -578,8 +794,8 @@ export function applyOpcMonitorN8nObservation(
   mirror.lastEventType = input.eventType ?? mirror.lastEventType;
   mirror.lastEventAt = occurredAt;
   mirror.updatedAt = nowIso();
-  monitor.saveMirror(mirror);
-  appendEvent(monitor, {
+  await monitor.saveMirror(mirror);
+  await appendEvent(monitor, {
     teamId: input.teamId,
     kind: "n8n_observation",
     eventId: input.eventType ? `${input.workflowRunId}|${input.eventType}|${occurredAt}` : undefined,
@@ -597,14 +813,14 @@ export function applyOpcMonitorN8nObservation(
 // ---------------------------------------------------------------------------
 
 /** 登记 n8n 工作流内模型调用 usage 回传（约束 3：两侧 usage 必须进统一成本口径；本函数只记录引用位）。 */
-export function recordOpcMonitorN8nCostUsage(
+export async function recordOpcMonitorN8nCostUsage(
   monitor: OpcMonitorStore,
   rawInput: unknown
-): { event: OpcMonitorEvent; mirror: OpcN8nMirrorRecord } {
+): Promise<{ event: OpcMonitorEvent; mirror: OpcN8nMirrorRecord }> {
   const input = n8nCostUsageInputSchema.parse(rawInput);
-  const mirror = upsertMirrorSkeleton(monitor, input.teamId, input.workflowRunId);
+  const mirror = await upsertMirrorSkeleton(monitor, input.teamId, input.workflowRunId);
   const occurredAt = input.occurredAt || nowIso();
-  const event = appendEvent(monitor, {
+  const event = await appendEvent(monitor, {
     teamId: input.teamId,
     kind: "n8n_cost_usage",
     workflowRunId: input.workflowRunId,
@@ -619,7 +835,7 @@ export function recordOpcMonitorN8nCostUsage(
   mirror.lastEventType = "cost.usage";
   mirror.lastEventAt = occurredAt;
   mirror.updatedAt = nowIso();
-  monitor.saveMirror(mirror);
+  await monitor.saveMirror(mirror);
   return { event, mirror };
 }
 
@@ -637,29 +853,29 @@ export function recordOpcMonitorN8nCostUsage(
  * - succeeded / cancelled：仅记录，不触碰 Supervisor 分派状态（Supervisor 无成功终态 API，
  *   分派 resolved 归人工处置/后续集成，见 33 号文档 open questions）。
  */
-export function receiveOpcMonitorMissionTerminal(
+export async function receiveOpcMonitorMissionTerminal(
   monitor: OpcMonitorStore,
   supervisor: OpcSupervisorStore,
   registry: OpcAgentRegistryStore,
   actor: SessionUser,
   rawInput: unknown
-): {
+): Promise<{
   terminal: OpcMissionTerminalEvent;
   supervisorReported: boolean;
   supervisorAction: "" | "retry_scheduled" | "escalated";
   dispatch: OpcSupervisorDispatchRecord | null;
   escalation: OpcSupervisorEscalationRecord | null;
-} {
+}> {
   const input = missionTerminalInputSchema.parse(rawInput);
   const occurredAt = input.occurredAt || nowIso();
-  const dispatch = findDispatchByMissionRunId(supervisor, actor.teamId, input.missionRunId) || null;
+  const dispatch = (await findDispatchByMissionRunId(supervisor, actor.teamId, input.missionRunId)) || null;
   const terminal: OpcMissionTerminalEvent = {
     id: `opct_${randomUUID()}`,
     occurredAt,
     teamId: actor.teamId,
     missionRunId: input.missionRunId,
     agentTaskId: input.agentTaskId || "",
-    workflowRunId: input.workflowRunId || (dispatch ? findMirrorWorkflowRunIdForMission(monitor, actor.teamId, dispatch.id) : ""),
+    workflowRunId: input.workflowRunId || (dispatch ? await findMirrorWorkflowRunIdForMission(monitor, actor.teamId, dispatch.id) : ""),
     outcome: input.outcome,
     reason: input.reason,
     source: input.source,
@@ -667,8 +883,8 @@ export function receiveOpcMonitorMissionTerminal(
     supervisorAction: "",
     supervisorEscalationId: ""
   };
-  monitor.saveTerminalEvent(terminal);
-  appendEvent(monitor, {
+  await monitor.saveTerminalEvent(terminal);
+  await appendEvent(monitor, {
     teamId: actor.teamId,
     kind: "mission_terminal",
     workflowRunId: terminal.workflowRunId,
@@ -682,7 +898,7 @@ export function receiveOpcMonitorMissionTerminal(
   let escalation: OpcSupervisorEscalationRecord | null = null;
   if (input.outcome === "failed" && dispatch && ["dispatched", "retrying"].includes(dispatch.status)) {
     // 显式上报既有 Supervisor 失败恢复入口（不改其代码；重试/转人工决策归 Supervisor）
-    const report = reportOpcSupervisorMissionFailure(
+    const report = await reportOpcSupervisorMissionFailure(
       supervisor,
       registry,
       actor,
@@ -694,17 +910,17 @@ export function receiveOpcMonitorMissionTerminal(
     escalation = report.escalation ?? null;
     terminal.supervisorAction = report.action;
     terminal.supervisorEscalationId = report.escalation?.id || "";
-    monitor.saveTerminalEvent(terminal);
+    await monitor.saveTerminalEvent(terminal);
   }
   return { terminal, supervisorReported, supervisorAction, dispatch, escalation };
 }
 
-function findMirrorWorkflowRunIdForMission(
+async function findMirrorWorkflowRunIdForMission(
   monitor: OpcMonitorStore,
   teamId: string,
   _dispatchId: string
-): string {
-  return monitor.listMirrors()
+): Promise<string> {
+  return (await monitor.listMirrors())
     .find((item) => item.teamId === teamId && item.missionId !== "")
     ?.workflowRunId || "";
 }
@@ -714,13 +930,13 @@ function findMirrorWorkflowRunIdForMission(
 // ---------------------------------------------------------------------------
 
 /** 对账裁决：仅具备 agent.manage 权限者可标记 resolved；resolved 后镜像解冻、恢复后续观测更新。 */
-export function resolveOpcMonitorReconciliation(
+export async function resolveOpcMonitorReconciliation(
   monitor: OpcMonitorStore,
   actor: SessionUser,
   entryId: string,
   note = ""
-): OpcMonitorReconciliationEntry {
-  const entry = monitor.findReconciliationEntryById(entryId);
+): Promise<OpcMonitorReconciliationEntry> {
+  const entry = await monitor.findReconciliationEntryById(entryId);
   if (!entry || !actorCanRead(actor, entry.teamId)) throw new Error("对账条目不存在或无权访问");
   if (!hasIamPermission(actor, "agent.manage")) throw new Error("需要 agent.manage 权限才能裁决对账条目");
   if (entry.resolution === "resolved") throw new Error("对账条目已裁决，不能重复处置");
@@ -728,16 +944,16 @@ export function resolveOpcMonitorReconciliation(
   entry.resolvedBy = actor.id;
   entry.resolvedAt = nowIso();
   entry.note = (note.trim() || entry.note).slice(0, 500);
-  monitor.saveReconciliationEntry(entry);
-  const mirror = monitor.findMirrorByWorkflowRunId(entry.workflowRunId);
+  await monitor.saveReconciliationEntry(entry);
+  const mirror = await monitor.findMirrorByWorkflowRunId(entry.workflowRunId);
   if (mirror && mirror.frozen) {
     // 解冻：下一次观测照常更新镜像（保留本条对账记录作审计）
     mirror.frozen = false;
     mirror.frozenReason = "";
     mirror.updatedAt = nowIso();
-    monitor.saveMirror(mirror);
+    await monitor.saveMirror(mirror);
   }
-  appendEvent(monitor, {
+  await appendEvent(monitor, {
     teamId: entry.teamId,
     kind: "n8n_observation",
     workflowRunId: entry.workflowRunId,
@@ -783,35 +999,35 @@ export interface OpcMonitorRunView {
   };
 }
 
-function collectView(
+async function collectView(
   monitor: OpcMonitorStore,
   supervisor: OpcSupervisorStore,
   actor: SessionUser,
   missionStateReader: OpcMonitorMissionStateReader | null,
   scope: { workflowRunId: string; missionId: string; agentTaskId: string; dispatchId: string }
-): OpcMonitorRunView {
+): Promise<OpcMonitorRunView> {
   const dispatch = scope.dispatchId
-    ? supervisor.listDispatches().find((item) => item.id === scope.dispatchId) || null
+    ? (await supervisor.listDispatches()).find((item) => item.id === scope.dispatchId) || null
     : scope.missionId
-      ? findDispatchByMissionRunId(supervisor, actor.teamId, scope.missionId) || null
+      ? (await findDispatchByMissionRunId(supervisor, actor.teamId, scope.missionId)) || null
       : null;
   const missionRunId = scope.missionId || dispatch?.missionRunId || "";
   const agentTaskId = scope.agentTaskId;
   const workflowRunId = scope.workflowRunId
-    || monitor.listMirrors().find((item) =>
+    || (await monitor.listMirrors()).find((item) =>
       item.teamId === actor.teamId
       && (item.missionId === missionRunId && missionRunId !== "" || item.agentTaskId === agentTaskId && agentTaskId !== ""))?.workflowRunId
     || "";
-  const mirrorRecord = workflowRunId ? monitor.findMirrorByWorkflowRunId(workflowRunId) || null : null;
+  const mirrorRecord = workflowRunId ? await monitor.findMirrorByWorkflowRunId(workflowRunId) || null : null;
   const mirror = mirrorRecord && actorCanRead(actor, mirrorRecord.teamId) ? mirrorRecord : null;
-  const terminalEvents = monitor.listTerminalEvents()
+  const terminalEvents = (await monitor.listTerminalEvents())
     .filter((item) => actorCanRead(actor, item.teamId))
     .filter((item) =>
       (missionRunId && item.missionRunId === missionRunId)
       || (agentTaskId && item.agentTaskId === agentTaskId)
       || (workflowRunId && item.workflowRunId === workflowRunId));
   const reconciliation = workflowRunId
-    ? monitor.listReconciliationEntries().filter((item) => item.workflowRunId === workflowRunId)
+    ? (await monitor.listReconciliationEntries()).filter((item) => item.workflowRunId === workflowRunId)
     : [];
   return {
     key: scope.workflowRunId
@@ -843,39 +1059,39 @@ function collectView(
 }
 
 /** 按 mission_id 查询聚合视图。 */
-export function getOpcMonitorRunViewByMissionId(
+export async function getOpcMonitorRunViewByMissionId(
   monitor: OpcMonitorStore,
   supervisor: OpcSupervisorStore,
   actor: SessionUser,
   missionId: string,
   missionStateReader: OpcMonitorMissionStateReader | null = null
-): OpcMonitorRunView {
+): Promise<OpcMonitorRunView> {
   const id = missionId.trim();
   if (!id) throw new Error("missionId 不能为空");
   return collectView(monitor, supervisor, actor, missionStateReader, { workflowRunId: "", missionId: id, agentTaskId: "", dispatchId: "" });
 }
 
 /** 按 agent_task_id 查询聚合视图（opc_agent_task 预留键，当前经镜像记录关联）。 */
-export function getOpcMonitorRunViewByAgentTaskId(
+export async function getOpcMonitorRunViewByAgentTaskId(
   monitor: OpcMonitorStore,
   supervisor: OpcSupervisorStore,
   actor: SessionUser,
   agentTaskId: string,
   missionStateReader: OpcMonitorMissionStateReader | null = null
-): OpcMonitorRunView {
+): Promise<OpcMonitorRunView> {
   const id = agentTaskId.trim();
   if (!id) throw new Error("agentTaskId 不能为空");
   return collectView(monitor, supervisor, actor, missionStateReader, { workflowRunId: "", missionId: "", agentTaskId: id, dispatchId: "" });
 }
 
 /** 按 workflow_run_id 查询聚合视图（n8n 侧锚点；孤儿 workflowRunId 返回空视图不报错）。 */
-export function getOpcMonitorRunViewByWorkflowRunId(
+export async function getOpcMonitorRunViewByWorkflowRunId(
   monitor: OpcMonitorStore,
   supervisor: OpcSupervisorStore,
   actor: SessionUser,
   workflowRunId: string,
   missionStateReader: OpcMonitorMissionStateReader | null = null
-): OpcMonitorRunView {
+): Promise<OpcMonitorRunView> {
   const id = workflowRunId.trim();
   if (!id) throw new Error("workflowRunId 不能为空");
   return collectView(monitor, supervisor, actor, missionStateReader, { workflowRunId: id, missionId: "", agentTaskId: "", dispatchId: "" });
@@ -918,26 +1134,26 @@ export interface OpcMonitorHealthSummary {
 }
 
 /** 团队级运行健康汇总（全部为查询时只读统计，无轮询、无缓存刷新线程）。 */
-export function getOpcMonitorHealthSummary(
+export async function getOpcMonitorHealthSummary(
   monitor: OpcMonitorStore,
   supervisor: OpcSupervisorStore,
   actor: SessionUser
-): OpcMonitorHealthSummary {
+): Promise<OpcMonitorHealthSummary> {
   const teamScoped = <T extends { teamId: string }>(rows: T[]) => rows.filter((item) => actorCanRead(actor, item.teamId));
-  const dispatches = teamScoped(supervisor.listDispatches());
-  const escalations = teamScoped(supervisor.listEscalations());
+  const dispatches = teamScoped(await supervisor.listDispatches());
+  const escalations = teamScoped(await supervisor.listEscalations());
   const inFlight = dispatches.filter((item) => ["dispatched", "retrying"].includes(item.status)).length;
   const escalatedCount = dispatches.filter((item) => item.status === "escalated").length;
   const resolvedCount = dispatches.filter((item) => item.status === "resolved").length;
-  const terminal = teamScoped(monitor.listTerminalEvents());
+  const terminal = teamScoped(await monitor.listTerminalEvents());
   const failed = terminal.filter((item) => item.outcome === "failed").length;
   const succeeded = terminal.filter((item) => item.outcome === "succeeded").length;
   const cancelled = terminal.filter((item) => item.outcome === "cancelled").length;
   const timeoutUnknown = terminal.filter((item) => item.outcome === "timeout_unknown").length;
   const decidedTerminal = failed + succeeded + cancelled;
-  const mirrors = teamScoped(monitor.listMirrors());
-  const reconciliation = teamScoped(monitor.listReconciliationEntries());
-  const events = teamScoped(monitor.listEvents());
+  const mirrors = teamScoped(await monitor.listMirrors());
+  const reconciliation = teamScoped(await monitor.listReconciliationEntries());
+  const events = teamScoped(await monitor.listEvents());
   const byKind: Record<OpcMonitorEventKind, number> = {
     supervisor_audit: 0,
     mission_terminal: 0,
@@ -1106,5 +1322,5 @@ export const OPC_AGENT_MONITOR_MYSQL_FIELD_DESIGN_DRAFT = {
       ]
     }
   ],
-  note: "仅设计草案，不执行；opc_* 表建表须待 T10/T14/T16 字段设计评审通过后统一进行（24 号 §7 A-14 语义补充）。"
+  note: "36 号已按本草案建表（见 mysql-store.ts ensureSchema）；本常量保留作字段设计留痕。"
 } as const;

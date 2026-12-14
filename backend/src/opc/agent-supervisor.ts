@@ -26,9 +26,10 @@
  *   以 automationPolicy="approval" 进入内核既有审批通道，不新建第四条审批通道。
  *
  * 存储（硬约束）：
- * - 不创建任何数据库表（opc_* 待 T10/T14/T16 字段设计评审后另行创建，11 清单"不提前建表"）。
+ * - 不在本模块执行任何 SQL/DDL；表结构由 mysql-store.ts ensureSchema 统一创建
+ *   （opc_agent_dispatch / opc_agent_dispatch_audit / opc_agent_escalation，36 号已建）。
  * - CrmStore 式双实现模式：OpcSupervisorStore 自持接口，memory 实现先行；
- *   MySQL 实现仅预留接口层，全部方法抛 not-implemented。
+ *   MySQL 实现复用调用方连接池（createMysqlOpcSupervisorStore(pool)），与 registry 同构。
  *
  * 禁止事项遵守情况：
  * - 不挂载路由（server.ts 未改动，挂载随后续集成统一进行并同步索引）；
@@ -165,14 +166,14 @@ export type OpcSupervisorMissionFactory = (
 
 export interface OpcSupervisorStore {
   mode: "memory" | "mysql";
-  listDispatches(): OpcSupervisorDispatchRecord[];
-  findDispatchById(id: string): OpcSupervisorDispatchRecord | undefined;
-  findDispatchByTaskKey(teamId: string, taskKey: string): OpcSupervisorDispatchRecord | undefined;
-  saveDispatch(record: OpcSupervisorDispatchRecord): void;
-  listAuditEvents(): OpcSupervisorAuditEvent[];
-  saveAuditEvent(event: OpcSupervisorAuditEvent): void;
-  listEscalations(): OpcSupervisorEscalationRecord[];
-  saveEscalation(record: OpcSupervisorEscalationRecord): void;
+  listDispatches(): Promise<OpcSupervisorDispatchRecord[]>;
+  findDispatchById(id: string): Promise<OpcSupervisorDispatchRecord | undefined>;
+  findDispatchByTaskKey(teamId: string, taskKey: string): Promise<OpcSupervisorDispatchRecord | undefined>;
+  saveDispatch(record: OpcSupervisorDispatchRecord): Promise<void>;
+  listAuditEvents(): Promise<OpcSupervisorAuditEvent[]>;
+  saveAuditEvent(event: OpcSupervisorAuditEvent): Promise<void>;
+  listEscalations(): Promise<OpcSupervisorEscalationRecord[]>;
+  saveEscalation(record: OpcSupervisorEscalationRecord): Promise<void>;
 }
 
 export function createMemoryOpcSupervisorStore(): OpcSupervisorStore {
@@ -181,30 +182,30 @@ export function createMemoryOpcSupervisorStore(): OpcSupervisorStore {
   const escalations: OpcSupervisorEscalationRecord[] = [];
   return {
     mode: "memory",
-    listDispatches() {
+    async listDispatches() {
       return dispatches;
     },
-    findDispatchById(id) {
+    async findDispatchById(id) {
       return dispatches.find((item) => item.id === id);
     },
-    findDispatchByTaskKey(teamId, taskKey) {
+    async findDispatchByTaskKey(teamId, taskKey) {
       return dispatches.find((item) => item.teamId === teamId && item.taskKey === taskKey);
     },
-    saveDispatch(record) {
+    async saveDispatch(record) {
       const index = dispatches.findIndex((item) => item.id === record.id);
       if (index >= 0) dispatches[index] = record;
       else dispatches.unshift(record);
     },
-    listAuditEvents() {
+    async listAuditEvents() {
       return auditEvents;
     },
-    saveAuditEvent(event) {
+    async saveAuditEvent(event) {
       auditEvents.unshift(event);
     },
-    listEscalations() {
+    async listEscalations() {
       return escalations;
     },
-    saveEscalation(record) {
+    async saveEscalation(record) {
       const index = escalations.findIndex((item) => item.id === record.id);
       if (index >= 0) escalations[index] = record;
       else escalations.unshift(record);
@@ -212,34 +213,200 @@ export function createMemoryOpcSupervisorStore(): OpcSupervisorStore {
   };
 }
 
-export const OPC_AGENT_SUPERVISOR_MYSQL_NOT_IMPLEMENTED =
-  "opc Agent Supervisor MySQL 实现未启用：opc_* 表（opc_agent_dispatch / opc_agent_dispatch_audit /"
-  + " opc_agent_escalation）待 T10/T14/T16 字段设计评审后另行创建（11 清单硬约束：不提前建表），"
-  + "当前仅 memory 实现可用";
+// ---------------------------------------------------------------------------
+// MySQL 实现（36 号已建 opc_agent_dispatch / opc_agent_dispatch_audit /
+// opc_agent_escalation 表，DDL 见 mysql-store.ts ensureSchema；与 agent-registry.ts
+// 的 MySQL 实现同构：复用调用方连接池，不自建连接、不执行 DDL、UTC 会话落库）
+// ---------------------------------------------------------------------------
 
-/** MySQL 接口层预留：接口已定型，实现留空（全部方法抛 not-implemented），不执行任何 DDL。 */
-export function createMysqlOpcSupervisorStore(): OpcSupervisorStore {
-  const notImplemented = () => {
-    throw new Error(OPC_AGENT_SUPERVISOR_MYSQL_NOT_IMPLEMENTED);
-  };
+/** JSON 列读写辅助：mysql2 可能返回已解析对象或字符串，统一归一（同 registry）。 */
+function parseJsonColumn<T>(raw: unknown, fallback: T): T {
+  if (raw === null || raw === undefined) return fallback;
+  if (typeof raw === "string") {
+    try {
+      return JSON.parse(raw) as T;
+    } catch {
+      return fallback;
+    }
+  }
+  return raw as T;
+}
+
+/**
+ * DATETIME(3) → ISO 字符串。与 n8n-adapter.ts / agent-registry.ts 的 toIso 同构：
+ * 连接池以 UTC 会话写入（SET time_zone='+00:00'），读回按 UTC 解释，避免已知时区错位。
+ */
+function toIso(value: unknown): string {
+  if (!value) return new Date().toISOString();
+  if (value instanceof Date) return value.toISOString();
+  const text = String(value);
+  const date = new Date(text.includes("T") || text.includes("Z") ? text : `${text.replace(" ", "T")}Z`);
+  return Number.isNaN(date.getTime()) ? new Date().toISOString() : date.toISOString();
+}
+
+/** ISO 字符串 → Date（写入 DATETIME(3)，由 UTC 会话落库）。 */
+function toMysqlDate(iso: string): Date {
+  const date = new Date(iso);
+  return Number.isNaN(date.getTime()) ? new Date() : date;
+}
+
+type MysqlRow = Record<string, unknown>;
+
+function mapDispatchRow(row: MysqlRow): OpcSupervisorDispatchRecord {
   return {
-    mode: "mysql",
-    listDispatches: notImplemented,
-    findDispatchById: notImplemented,
-    findDispatchByTaskKey: notImplemented,
-    saveDispatch: notImplemented,
-    listAuditEvents: notImplemented,
-    saveAuditEvent: notImplemented,
-    listEscalations: notImplemented,
-    saveEscalation: notImplemented
+    id: String(row.id),
+    taskKey: String(row.task_key),
+    teamId: String(row.team_id),
+    requestedBy: String(row.requested_by),
+    positionId: String(row.position_id),
+    positionCode: String(row.position_code ?? ""),
+    goal: String(row.goal ?? ""),
+    missionRunId: String(row.mission_run_id ?? ""),
+    conversationId: String(row.conversation_id ?? ""),
+    status: String(row.status) as OpcSupervisorDispatchStatus,
+    attemptCount: Number(row.attempt_count ?? 0),
+    maxAttempts: Number(row.max_attempts ?? 2),
+    capabilityBasis: row.capability_basis_json
+      ? parseJsonColumn<OpcSupervisorCapabilityBasis>(row.capability_basis_json, {
+        score: 0, matchedRequirement: emptyRequirement(), alternativesConsidered: 0, permissionCodesChecked: []
+      })
+      : { score: 0, matchedRequirement: emptyRequirement(), alternativesConsidered: 0, permissionCodesChecked: [] },
+    createdAt: toIso(row.created_at),
+    updatedAt: toIso(row.updated_at)
   };
 }
 
-/** 存储解析：CRM_STORE=mysql 时返回 MySQL 接口层预留实现（使用时会抛出说明性错误）。 */
+function mapAuditRow(row: MysqlRow): OpcSupervisorAuditEvent {
+  return {
+    id: String(row.id),
+    at: toIso(row.at),
+    teamId: String(row.team_id),
+    actorId: String(row.actor_id),
+    taskKey: String(row.task_key ?? ""),
+    dispatchId: String(row.dispatch_id ?? ""),
+    positionId: String(row.position_id ?? ""),
+    decision: String(row.decision) as OpcSupervisorAuditDecision,
+    reason: String(row.reason ?? ""),
+    capabilityBasis: row.capability_basis_json
+      ? parseJsonColumn<OpcSupervisorCapabilityBasis | null>(row.capability_basis_json, null)
+      : null
+  };
+}
+
+function mapEscalationRow(row: MysqlRow): OpcSupervisorEscalationRecord {
+  return {
+    id: String(row.id),
+    dispatchId: String(row.dispatch_id),
+    taskKey: String(row.task_key ?? ""),
+    teamId: String(row.team_id),
+    positionId: String(row.position_id ?? ""),
+    missionRunId: String(row.mission_run_id ?? ""),
+    escalationUserId: String(row.escalation_user_id ?? ""),
+    reason: String(row.reason ?? ""),
+    status: String(row.status) as OpcSupervisorEscalationStatus,
+    resolvedBy: String(row.resolved_by ?? ""),
+    resolvedAt: row.resolved_at ? toIso(row.resolved_at) : "",
+    resolutionNote: String(row.resolution_note ?? ""),
+    createdAt: toIso(row.created_at),
+    updatedAt: toIso(row.updated_at)
+  };
+}
+
+/**
+ * MySQL 实现（36 号已建表，见上）。使用调用方传入的连接池，不自建连接、不执行 DDL。
+ */
+export function createMysqlOpcSupervisorStore(
+  pool: import("mysql2/promise").Pool
+): OpcSupervisorStore {
+  return {
+    mode: "mysql",
+    async listDispatches() {
+      const [rows] = await pool.query("SELECT * FROM opc_agent_dispatch ORDER BY updated_at DESC");
+      return (rows as MysqlRow[]).map(mapDispatchRow);
+    },
+    async findDispatchById(id) {
+      const [rows] = await pool.query("SELECT * FROM opc_agent_dispatch WHERE id = ? LIMIT 1", [id]);
+      const row = (rows as MysqlRow[])[0];
+      return row ? mapDispatchRow(row) : undefined;
+    },
+    async findDispatchByTaskKey(teamId, taskKey) {
+      const [rows] = await pool.query(
+        "SELECT * FROM opc_agent_dispatch WHERE team_id = ? AND task_key = ? LIMIT 1",
+        [teamId, taskKey]
+      );
+      const row = (rows as MysqlRow[])[0];
+      return row ? mapDispatchRow(row) : undefined;
+    },
+    async saveDispatch(record) {
+      await pool.query(
+        `INSERT INTO opc_agent_dispatch
+          (id, task_key, team_id, requested_by, position_id, position_code, goal, mission_run_id,
+           conversation_id, status, attempt_count, max_attempts, capability_basis_json, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON DUPLICATE KEY UPDATE
+          mission_run_id = VALUES(mission_run_id), status = VALUES(status),
+          attempt_count = VALUES(attempt_count), max_attempts = VALUES(max_attempts),
+          capability_basis_json = VALUES(capability_basis_json), updated_at = VALUES(updated_at)`,
+        [
+          record.id, record.taskKey, record.teamId, record.requestedBy, record.positionId,
+          record.positionCode, record.goal, record.missionRunId, record.conversationId,
+          record.status, record.attemptCount, record.maxAttempts,
+          record.capabilityBasis ? JSON.stringify(record.capabilityBasis) : null,
+          toMysqlDate(record.createdAt), toMysqlDate(record.updatedAt)
+        ]
+      );
+    },
+    async listAuditEvents() {
+      const [rows] = await pool.query("SELECT * FROM opc_agent_dispatch_audit ORDER BY at DESC");
+      return (rows as MysqlRow[]).map(mapAuditRow);
+    },
+    async saveAuditEvent(event) {
+      await pool.query(
+        `INSERT INTO opc_agent_dispatch_audit
+          (id, at, team_id, actor_id, task_key, dispatch_id, position_id, decision, reason, capability_basis_json)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          event.id, toMysqlDate(event.at), event.teamId, event.actorId, event.taskKey,
+          event.dispatchId, event.positionId, event.decision, event.reason,
+          event.capabilityBasis ? JSON.stringify(event.capabilityBasis) : null
+        ]
+      );
+    },
+    async listEscalations() {
+      const [rows] = await pool.query("SELECT * FROM opc_agent_escalation ORDER BY updated_at DESC");
+      return (rows as MysqlRow[]).map(mapEscalationRow);
+    },
+    async saveEscalation(record) {
+      await pool.query(
+        `INSERT INTO opc_agent_escalation
+          (id, dispatch_id, task_key, team_id, position_id, mission_run_id, escalation_user_id,
+           reason, status, resolved_by, resolved_at, resolution_note, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON DUPLICATE KEY UPDATE
+          status = VALUES(status), resolved_by = VALUES(resolved_by), resolved_at = VALUES(resolved_at),
+          resolution_note = VALUES(resolution_note), updated_at = VALUES(updated_at)`,
+        [
+          record.id, record.dispatchId, record.taskKey, record.teamId, record.positionId,
+          record.missionRunId, record.escalationUserId || null, record.reason, record.status,
+          record.resolvedBy, record.resolvedAt ? toMysqlDate(record.resolvedAt) : null,
+          record.resolutionNote, toMysqlDate(record.createdAt), toMysqlDate(record.updatedAt)
+        ]
+      );
+    }
+  };
+}
+
+/**
+ * 存储解析：CRM_STORE=mysql 时需调用方显式传入连接池
+ * （见 createMysqlOpcSupervisorStore(pool)；与 resolveOpcAgentRegistryStore 同构）。
+ */
 export function resolveOpcSupervisorStore(): OpcSupervisorStore {
-  return process.env.CRM_STORE === "mysql"
-    ? createMysqlOpcSupervisorStore()
-    : createMemoryOpcSupervisorStore();
+  if (process.env.CRM_STORE === "mysql") {
+    throw new Error(
+      "opc Agent Supervisor MySQL 实现需要 mysql2 连接池（createMysqlOpcSupervisorStore(pool)）"
+    );
+  }
+  return createMemoryOpcSupervisorStore();
 }
 
 // ---------------------------------------------------------------------------
@@ -325,15 +492,15 @@ export interface OpcSupervisorSelectionResult {
  * - 权限求交：需求权限码必须 ①已被岗位声明 ②已授予操作者（hasIamPermission，17号-A7）；
  * - 排序：覆盖率降序 → 编码升序（确定性）；preferredPositionId 指定时必须命中有效候选。
  */
-export function selectOpcAgentCandidate(
+export async function selectOpcAgentCandidate(
   registry: OpcAgentRegistryStore,
   actor: SessionUser,
   requirementRaw: OpcSupervisorTaskRequirement,
   preferredPositionId = ""
-): OpcSupervisorSelectionResult {
+): Promise<OpcSupervisorSelectionResult> {
   const requirement = requirementFromRaw(requirementRaw);
   const considered: OpcSupervisorCandidateScore[] = [];
-  for (const position of registry.listOpcAgentPositions()) {
+  for (const position of await registry.listOpcAgentPositions()) {
     if (position.status !== "active") continue;
     if (position.teamId !== actor.teamId && actor.role !== "super_admin") continue;
     const capabilities = position.capabilities;
@@ -456,7 +623,7 @@ export function selectOpcAgentCandidate(
 // 审计留痕（约束 1 第 5 项）
 // ---------------------------------------------------------------------------
 
-function recordAuditEvent(
+async function recordAuditEvent(
   supervisor: OpcSupervisorStore,
   input: {
     teamId: string;
@@ -469,7 +636,7 @@ function recordAuditEvent(
     capabilityBasis: OpcSupervisorCapabilityBasis | null;
   }
 ) {
-  supervisor.saveAuditEvent({
+  await supervisor.saveAuditEvent({
     id: `opca_${randomUUID()}`,
     at: new Date().toISOString(),
     ...input
@@ -497,18 +664,18 @@ function classifyDispatchGateError(error: unknown): OpcSupervisorAuditDecision {
 // 转人工（约束 1 第 4 项：失败转人工队列/标记）
 // ---------------------------------------------------------------------------
 
-function escalateDispatchInternal(
+async function escalateDispatchInternal(
   supervisor: OpcSupervisorStore,
   registry: OpcAgentRegistryStore,
   actor: SessionUser,
   dispatch: OpcSupervisorDispatchRecord,
   reason: string
-): OpcSupervisorEscalationRecord {
-  const position = registry.findOpcAgentPositionById(dispatch.positionId);
+): Promise<OpcSupervisorEscalationRecord> {
+  const position = await registry.findOpcAgentPositionById(dispatch.positionId);
   const now = new Date().toISOString();
   dispatch.status = "escalated";
   dispatch.updatedAt = now;
-  supervisor.saveDispatch(dispatch);
+  await supervisor.saveDispatch(dispatch);
   const escalation: OpcSupervisorEscalationRecord = {
     id: `opcs_${randomUUID()}`,
     dispatchId: dispatch.id,
@@ -525,8 +692,8 @@ function escalateDispatchInternal(
     createdAt: now,
     updatedAt: now
   };
-  supervisor.saveEscalation(escalation);
-  recordAuditEvent(supervisor, {
+  await supervisor.saveEscalation(escalation);
+  await recordAuditEvent(supervisor, {
     teamId: dispatch.teamId,
     actorId: actor.id,
     taskKey: dispatch.taskKey,
@@ -542,33 +709,33 @@ function escalateDispatchInternal(
 }
 
 /** 手动转人工（管理员/派单人显式触发；失败自动转人工的内部路径同此实现）。 */
-export function escalateOpcSupervisorDispatch(
+export async function escalateOpcSupervisorDispatch(
   supervisor: OpcSupervisorStore,
   registry: OpcAgentRegistryStore,
   actor: SessionUser,
   dispatchId: string,
   reason: string
-) {
-  const dispatch = supervisor.findDispatchById(dispatchId);
+): Promise<OpcSupervisorEscalationRecord> {
+  const dispatch = await supervisor.findDispatchById(dispatchId);
   if (!dispatch || dispatch.teamId !== actor.teamId) throw new Error("分派记录不存在或无权访问");
   if (actor.id !== dispatch.requestedBy && !hasIamPermission(actor, "agent.manage")) {
     throw new Error("仅派单人或具备 agent.manage 权限者可转人工");
   }
   if (dispatch.status === "resolved") throw new Error("分派已处置完成，无需转人工");
-  const openExisting = supervisor.listEscalations()
+  const openExisting = (await supervisor.listEscalations())
     .find((item) => item.dispatchId === dispatch.id && item.status === "open");
   if (openExisting) throw new Error("该分派已存在未处置的转人工记录");
   return escalateDispatchInternal(supervisor, registry, actor, dispatch, reason.trim() || "人工主动转派");
 }
 
 /** 人工处置完成：转人工记录 resolved，分派记录 resolved（终态）。 */
-export function resolveOpcSupervisorEscalation(
+export async function resolveOpcSupervisorEscalation(
   supervisor: OpcSupervisorStore,
   actor: SessionUser,
   escalationId: string,
   note = ""
-) {
-  const escalation = supervisor.listEscalations().find((item) => item.id === escalationId);
+): Promise<OpcSupervisorEscalationRecord> {
+  const escalation = (await supervisor.listEscalations()).find((item) => item.id === escalationId);
   if (!escalation || escalation.teamId !== actor.teamId) throw new Error("转人工记录不存在或无权访问");
   if (escalation.status !== "open") throw new Error("转人工记录已处置，不能重复处置");
   if (actor.id !== escalation.escalationUserId && !hasIamPermission(actor, "agent.manage")) {
@@ -580,14 +747,14 @@ export function resolveOpcSupervisorEscalation(
   escalation.resolvedAt = now;
   escalation.resolutionNote = note.trim().slice(0, 500);
   escalation.updatedAt = now;
-  supervisor.saveEscalation(escalation);
-  const dispatch = supervisor.findDispatchById(escalation.dispatchId);
+  await supervisor.saveEscalation(escalation);
+  const dispatch = await supervisor.findDispatchById(escalation.dispatchId);
   if (dispatch) {
     dispatch.status = "resolved";
     dispatch.updatedAt = now;
-    supervisor.saveDispatch(dispatch);
+    await supervisor.saveDispatch(dispatch);
   }
-  recordAuditEvent(supervisor, {
+  await recordAuditEvent(supervisor, {
     teamId: escalation.teamId,
     actorId: actor.id,
     taskKey: escalation.taskKey,
@@ -621,10 +788,10 @@ export async function dispatchOpcAgentTask(
 ): Promise<{ dispatch: OpcSupervisorDispatchRecord; duplicate: boolean }> {
   const input = opcSupervisorDispatchInputSchema.parse(rawInput);
   const requirement = requirementFromRaw(input.requirement);
-  const existing = supervisor.findDispatchByTaskKey(actor.teamId, input.taskKey);
+  const existing = await supervisor.findDispatchByTaskKey(actor.teamId, input.taskKey);
   if (existing) return { dispatch: existing, duplicate: true };
   if (!hasIamPermission(actor, "agent.use")) {
-    recordAuditEvent(supervisor, {
+    await recordAuditEvent(supervisor, {
       teamId: actor.teamId,
       actorId: actor.id,
       taskKey: input.taskKey,
@@ -637,14 +804,14 @@ export async function dispatchOpcAgentTask(
     throw new Error("需要 agent.use 权限才能派发 Agent 任务");
   }
   // ④ Agent 选择
-  const selection = selectOpcAgentCandidate(registry, actor, requirement, input.preferredPositionId || "");
+  const selection = await selectOpcAgentCandidate(registry, actor, requirement, input.preferredPositionId || "");
   if (selection.outcome !== "matched" || !selection.best) {
     const decision: OpcSupervisorAuditDecision = selection.outcome === "actor_permission"
       ? "rejected_permission"
       : selection.outcome === "no_active_position"
         ? "rejected_no_candidate"
         : "rejected_capability_mismatch";
-    recordAuditEvent(supervisor, {
+    await recordAuditEvent(supervisor, {
       teamId: actor.teamId,
       actorId: actor.id,
       taskKey: input.taskKey,
@@ -672,10 +839,10 @@ export async function dispatchOpcAgentTask(
   // ⑤ T10 派单计划（权限闸门 + 能力可解析性强校验复用点）
   let plan: OpcAgentDispatchPlan;
   try {
-    plan = planOpcAgentDispatch(registry, actor, best.position.id, { goal: input.goal });
+    plan = await planOpcAgentDispatch(registry, actor, best.position.id, { goal: input.goal });
   } catch (error) {
     const decision = classifyDispatchGateError(error);
-    recordAuditEvent(supervisor, {
+    await recordAuditEvent(supervisor, {
       teamId: actor.teamId,
       actorId: actor.id,
       taskKey: input.taskKey,
@@ -688,11 +855,11 @@ export async function dispatchOpcAgentTask(
     throw error;
   }
   // ⑥ 并发熔断（首期串行/有限并行；dispatched/retrying 计为占用）
-  const activeForPosition = supervisor.listDispatches()
+  const activeForPosition = (await supervisor.listDispatches())
     .filter((item) => item.positionId === plan.positionId && ["dispatched", "retrying"].includes(item.status))
     .length;
   if (activeForPosition >= plan.maxConcurrentMissions) {
-    recordAuditEvent(supervisor, {
+    await recordAuditEvent(supervisor, {
       teamId: actor.teamId,
       actorId: actor.id,
       taskKey: input.taskKey,
@@ -724,7 +891,7 @@ export async function dispatchOpcAgentTask(
     createdAt: now,
     updatedAt: now
   };
-  supervisor.saveDispatch(dispatch);
+  await supervisor.saveDispatch(dispatch);
   // 审批强制点（R6/T13 §6）：复用内核既有审批通道（automationPolicy），不新建审批机制
   const automationPolicy: OpcSupervisorMissionFactoryContext["automationPolicy"] =
     plan.requiresApprovalForExternalWrite ? "approval" : "internal";
@@ -739,8 +906,8 @@ export async function dispatchOpcAgentTask(
       dispatch.status = "dispatched";
       dispatch.attemptCount = attempt;
       dispatch.updatedAt = new Date().toISOString();
-      supervisor.saveDispatch(dispatch);
-      recordAuditEvent(supervisor, {
+      await supervisor.saveDispatch(dispatch);
+      await recordAuditEvent(supervisor, {
         teamId: dispatch.teamId,
         actorId: actor.id,
         taskKey: dispatch.taskKey,
@@ -757,8 +924,8 @@ export async function dispatchOpcAgentTask(
       lastError = error;
       dispatch.attemptCount = attempt;
       dispatch.updatedAt = new Date().toISOString();
-      supervisor.saveDispatch(dispatch);
-      recordAuditEvent(supervisor, {
+      await supervisor.saveDispatch(dispatch);
+      await recordAuditEvent(supervisor, {
         teamId: dispatch.teamId,
         actorId: actor.id,
         taskKey: dispatch.taskKey,
@@ -773,7 +940,7 @@ export async function dispatchOpcAgentTask(
     }
   }
   // ⑧ 重试耗尽 → 失败转人工（队列/标记）
-  const escalation = escalateDispatchInternal(
+  const escalation = await escalateDispatchInternal(
     supervisor,
     registry,
     actor,
@@ -792,14 +959,14 @@ export async function dispatchOpcAgentTask(
  * - 仍有重试额度 → 置 retrying，等待调用方执行 retryOpcSupervisorDispatch；
  * - 重试额度耗尽 → 自动转人工（队列/标记）。
  */
-export function reportOpcSupervisorMissionFailure(
+export async function reportOpcSupervisorMissionFailure(
   supervisor: OpcSupervisorStore,
   registry: OpcAgentRegistryStore,
   actor: SessionUser,
   dispatchId: string,
   reason: string
-): { action: "retry_scheduled" | "escalated"; dispatch: OpcSupervisorDispatchRecord; escalation?: OpcSupervisorEscalationRecord } {
-  const dispatch = supervisor.findDispatchById(dispatchId);
+): Promise<{ action: "retry_scheduled" | "escalated"; dispatch: OpcSupervisorDispatchRecord; escalation?: OpcSupervisorEscalationRecord }> {
+  const dispatch = await supervisor.findDispatchById(dispatchId);
   if (!dispatch || dispatch.teamId !== actor.teamId) throw new Error("分派记录不存在或无权访问");
   if (actor.id !== dispatch.requestedBy && !hasIamPermission(actor, "agent.manage")) {
     throw new Error("仅派单人或具备 agent.manage 权限者可上报失败");
@@ -810,8 +977,8 @@ export function reportOpcSupervisorMissionFailure(
   if (dispatch.attemptCount < dispatch.maxAttempts) {
     dispatch.status = "retrying";
     dispatch.updatedAt = new Date().toISOString();
-    supervisor.saveDispatch(dispatch);
-    recordAuditEvent(supervisor, {
+    await supervisor.saveDispatch(dispatch);
+    await recordAuditEvent(supervisor, {
       teamId: dispatch.teamId,
       actorId: actor.id,
       taskKey: dispatch.taskKey,
@@ -823,7 +990,7 @@ export function reportOpcSupervisorMissionFailure(
     });
     return { action: "retry_scheduled", dispatch };
   }
-  const escalation = escalateDispatchInternal(supervisor, registry, actor, dispatch, `Mission 执行失败且重试额度耗尽：${reason}`);
+  const escalation = await escalateDispatchInternal(supervisor, registry, actor, dispatch, `Mission 执行失败且重试额度耗尽：${reason}`);
   return { action: "escalated", dispatch, escalation };
 }
 
@@ -838,7 +1005,7 @@ export async function retryOpcSupervisorDispatch(
   dispatchId: string,
   createMission: OpcSupervisorMissionFactory
 ): Promise<{ action: "re_dispatched" | "retry_failed" | "escalated"; dispatch: OpcSupervisorDispatchRecord; escalation?: OpcSupervisorEscalationRecord }> {
-  const dispatch = supervisor.findDispatchById(dispatchId);
+  const dispatch = await supervisor.findDispatchById(dispatchId);
   if (!dispatch || dispatch.teamId !== actor.teamId) throw new Error("分派记录不存在或无权访问");
   if (actor.id !== dispatch.requestedBy && !hasIamPermission(actor, "agent.manage")) {
     throw new Error("仅派单人或具备 agent.manage 权限者可重试分派");
@@ -847,12 +1014,12 @@ export async function retryOpcSupervisorDispatch(
     throw new Error(`分派当前状态 ${dispatch.status} 不能重试`);
   }
   if (dispatch.attemptCount >= dispatch.maxAttempts) {
-    const escalation = escalateDispatchInternal(supervisor, registry, actor, dispatch, "重试额度耗尽，自动转人工");
+    const escalation = await escalateDispatchInternal(supervisor, registry, actor, dispatch, "重试额度耗尽，自动转人工");
     return { action: "escalated", dispatch, escalation };
   }
   dispatch.attemptCount += 1;
   dispatch.updatedAt = new Date().toISOString();
-  supervisor.saveDispatch(dispatch);
+  await supervisor.saveDispatch(dispatch);
   try {
     const mission = await createMission(actor, dispatch.goal, {
       conversationId: dispatch.conversationId,
@@ -861,8 +1028,8 @@ export async function retryOpcSupervisorDispatch(
     dispatch.missionRunId = mission.id;
     dispatch.status = "dispatched";
     dispatch.updatedAt = new Date().toISOString();
-    supervisor.saveDispatch(dispatch);
-    recordAuditEvent(supervisor, {
+    await supervisor.saveDispatch(dispatch);
+    await recordAuditEvent(supervisor, {
       teamId: dispatch.teamId,
       actorId: actor.id,
       taskKey: dispatch.taskKey,
@@ -875,7 +1042,7 @@ export async function retryOpcSupervisorDispatch(
     return { action: "re_dispatched", dispatch };
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    recordAuditEvent(supervisor, {
+    await recordAuditEvent(supervisor, {
       teamId: dispatch.teamId,
       actorId: actor.id,
       taskKey: dispatch.taskKey,
@@ -886,12 +1053,12 @@ export async function retryOpcSupervisorDispatch(
       capabilityBasis: dispatch.capabilityBasis
     });
     if (dispatch.attemptCount >= dispatch.maxAttempts) {
-      const escalation = escalateDispatchInternal(supervisor, registry, actor, dispatch, `重试创建失败且额度耗尽：${message}`);
+      const escalation = await escalateDispatchInternal(supervisor, registry, actor, dispatch, `重试创建失败且额度耗尽：${message}`);
       return { action: "escalated", dispatch, escalation };
     }
     dispatch.status = "retrying";
     dispatch.updatedAt = new Date().toISOString();
-    supervisor.saveDispatch(dispatch);
+    await supervisor.saveDispatch(dispatch);
     return { action: "retry_failed", dispatch };
   }
 }
@@ -900,25 +1067,25 @@ export async function retryOpcSupervisorDispatch(
 // 查询接口（T15 Monitor 预留：统一观测层消费，本模块不主动推送）
 // ---------------------------------------------------------------------------
 
-export function listOpcSupervisorDispatches(supervisor: OpcSupervisorStore, actor: SessionUser) {
-  return supervisor.listDispatches()
+export async function listOpcSupervisorDispatches(supervisor: OpcSupervisorStore, actor: SessionUser) {
+  return (await supervisor.listDispatches())
     .filter((item) => item.teamId === actor.teamId || actor.role === "super_admin")
     .sort((left, right) => right.updatedAt.localeCompare(left.updatedAt));
 }
 
-export function listOpcSupervisorAuditTrail(
+export async function listOpcSupervisorAuditTrail(
   supervisor: OpcSupervisorStore,
   actor: SessionUser,
   taskKey = ""
 ) {
-  return supervisor.listAuditEvents()
+  return (await supervisor.listAuditEvents())
     .filter((item) => item.teamId === actor.teamId || actor.role === "super_admin")
     .filter((item) => !taskKey || item.taskKey === taskKey)
     .sort((left, right) => right.at.localeCompare(left.at));
 }
 
-export function listOpcSupervisorEscalations(supervisor: OpcSupervisorStore, actor: SessionUser) {
-  return supervisor.listEscalations()
+export async function listOpcSupervisorEscalations(supervisor: OpcSupervisorStore, actor: SessionUser) {
+  return (await supervisor.listEscalations())
     .filter((item) => item.teamId === actor.teamId || actor.role === "super_admin")
     .sort((left, right) => right.updatedAt.localeCompare(left.updatedAt));
 }
@@ -987,5 +1154,5 @@ export const OPC_AGENT_SUPERVISOR_MYSQL_FIELD_DESIGN_DRAFT = {
       ]
     }
   ],
-  note: "仅设计草案，不执行；opc_* 表建表须待 T10/T14/T16 字段设计评审通过后统一进行（24 号 §7 A-14 语义补充）。"
+  note: "36 号已按本草案建表（见 mysql-store.ts ensureSchema）；本常量保留作字段设计留痕。"
 } as const;

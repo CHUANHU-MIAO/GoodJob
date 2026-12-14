@@ -95,20 +95,30 @@ export interface OpcAgentPositionRecord {
 // 存储接口（CrmStore 式双实现；本模块自持接口，不改 store.ts 主接口）
 // ---------------------------------------------------------------------------
 
+/**
+ * 存储接口（CrmStore 式双实现；本模块自持接口，不改 store.ts 主接口）。
+ *
+ * 异步化（2026-12-14，39 号）：MySQL 实现必须异步，故全部方法返回 Promise；
+ * memory 实现以 async 包装保持同一形状，调用方一律 await。
+ */
 export interface OpcAgentRegistryStore {
   mode: "memory" | "mysql";
-  listOpcAgentPositions(): OpcAgentPositionRecord[];
-  findOpcAgentPositionById(id: string): OpcAgentPositionRecord | undefined;
-  findOpcAgentPositionByCode(code: string, teamId: string): OpcAgentPositionRecord | undefined;
-  saveOpcAgentPosition(record: OpcAgentPositionRecord): void;
-  listOpcAgentPositionConfigVersions(positionId: string): OpcAgentPositionConfigVersion[];
-  saveOpcAgentPositionConfigVersion(version: OpcAgentPositionConfigVersion): void;
+  listOpcAgentPositions(): Promise<OpcAgentPositionRecord[]>;
+  findOpcAgentPositionById(id: string): Promise<OpcAgentPositionRecord | undefined>;
+  findOpcAgentPositionByCode(code: string, teamId: string): Promise<OpcAgentPositionRecord | undefined>;
+  saveOpcAgentPosition(record: OpcAgentPositionRecord): Promise<void>;
+  /** 物理删除（仅草稿岗位，由 deleteOpcAgentPosition 在状态校验后调用）。 */
+  deleteOpcAgentPosition(id: string): Promise<void>;
+  listOpcAgentPositionConfigVersions(positionId: string): Promise<OpcAgentPositionConfigVersion[]>;
+  saveOpcAgentPositionConfigVersion(version: OpcAgentPositionConfigVersion): Promise<void>;
   /**
    * 内存实现内嵌知识文档集合，用于复用 agent-knowledge 的检索/可见性逻辑
    * （listAgentKnowledgeDocuments 需要 CrmStore 形状，内存实现提供该集合即可；
-   * MySQL 实现接入后由调用方传入真实 CrmStore，见 buildKnowledgeStoreAdapter）。
+   * MySQL 实现由调用方传入真实 CrmStore，见 buildKnowledgeStoreAdapter）。
    */
   knowledgeDocuments: AgentKnowledgeDocument[];
+  /** MySQL 实现下由调用方注入的真实 CrmStore（用于知识检索复用）；memory 实现为 undefined。 */
+  crmStore?: CrmStore;
 }
 
 export function createMemoryOpcAgentRegistryStore(): OpcAgentRegistryStore {
@@ -117,25 +127,29 @@ export function createMemoryOpcAgentRegistryStore(): OpcAgentRegistryStore {
   const knowledgeDocuments: AgentKnowledgeDocument[] = [];
   return {
     mode: "memory",
-    listOpcAgentPositions() {
-      return positions;
+    async listOpcAgentPositions() {
+      return [...positions];
     },
-    findOpcAgentPositionById(id) {
+    async findOpcAgentPositionById(id) {
       return positions.find((item) => item.id === id);
     },
-    findOpcAgentPositionByCode(code, teamId) {
+    async findOpcAgentPositionByCode(code, teamId) {
       return positions.find((item) => item.code === code && item.teamId === teamId);
     },
-    saveOpcAgentPosition(record) {
+    async saveOpcAgentPosition(record) {
       const index = positions.findIndex((item) => item.id === record.id);
       if (index >= 0) positions[index] = record;
       else positions.unshift(record);
     },
-    listOpcAgentPositionConfigVersions(positionId) {
+    async deleteOpcAgentPosition(id) {
+      const index = positions.findIndex((item) => item.id === id);
+      if (index >= 0) positions.splice(index, 1);
+    },
+    async listOpcAgentPositionConfigVersions(positionId) {
       return configVersions.filter((item) => item.positionId === positionId)
         .sort((left, right) => right.version - left.version);
     },
-    saveOpcAgentPositionConfigVersion(version) {
+    async saveOpcAgentPositionConfigVersion(version) {
       const index = configVersions.findIndex(
         (item) => item.positionId === version.positionId && item.version === version.version
       );
@@ -147,39 +161,172 @@ export function createMemoryOpcAgentRegistryStore(): OpcAgentRegistryStore {
 }
 
 export const OPC_AGENT_REGISTRY_MYSQL_NOT_IMPLEMENTED =
-  "opc Agent Registry MySQL 实现未启用：opc_* 表（opc_agent_registry / opc_agent_config_version）"
-  + "待 T10/T14/T16 字段设计评审后另行创建（11 清单硬约束：不提前建表），当前仅 memory 实现可用";
+  "opc Agent Registry MySQL 实现需要 mysql2 连接池（createMysqlOpcAgentRegistryStore(pool, crmStore)）";
 
-/** MySQL 接口层预留：接口已定型，实现留空（全部方法抛 not-implemented），不执行任何 DDL。 */
-export function createMysqlOpcAgentRegistryStore(): OpcAgentRegistryStore {
-  const notImplemented = () => {
-    throw new Error(OPC_AGENT_REGISTRY_MYSQL_NOT_IMPLEMENTED);
-  };
+/** JSON 列读写辅助：mysql2 可能返回已解析对象或字符串，统一归一。 */
+function parseJsonColumn<T>(raw: unknown, fallback: T): T {
+  if (raw === null || raw === undefined) return fallback;
+  if (typeof raw === "string") {
+    try {
+      return JSON.parse(raw) as T;
+    } catch {
+      return fallback;
+    }
+  }
+  return raw as T;
+}
+
+/**
+ * DATETIME(3) → ISO 字符串。与 n8n-adapter.ts 的 toIso 同构：
+ * 连接池以 UTC 会话写入（SET time_zone='+00:00'），读回按 UTC 解释，避免已知时区错位。
+ */
+function toIso(value: unknown): string {
+  if (!value) return new Date().toISOString();
+  if (value instanceof Date) return value.toISOString();
+  const text = String(value);
+  const date = new Date(text.includes("T") || text.includes("Z") ? text : `${text.replace(" ", "T")}Z`);
+  return Number.isNaN(date.getTime()) ? new Date().toISOString() : date.toISOString();
+}
+
+/** ISO 字符串 → Date（写入 DATETIME(3)，由 UTC 会话落库）。 */
+function toMysqlDate(iso: string): Date {
+  const date = new Date(iso);
+  return Number.isNaN(date.getTime()) ? new Date() : date;
+}
+
+const EMPTY_CAPABILITIES: OpcAgentPositionCapabilities = {
+  modelRefs: [], toolRefs: [], skillRefs: [], knowledgeRefs: [], permissionCodes: []
+};
+
+const EMPTY_CONFIG: OpcAgentPositionConfig = {
+  goalTemplate: "",
+  maxConcurrentMissions: 1,
+  requireApprovalForExternalWrite: true,
+  escalationUserId: "",
+  notes: ""
+};
+
+type MysqlRow = Record<string, unknown>;
+
+function mapPositionRow(row: MysqlRow): OpcAgentPositionRecord {
   return {
-    mode: "mysql",
-    listOpcAgentPositions: notImplemented,
-    findOpcAgentPositionById: notImplemented,
-    findOpcAgentPositionByCode: notImplemented,
-    saveOpcAgentPosition: notImplemented,
-    listOpcAgentPositionConfigVersions: notImplemented,
-    saveOpcAgentPositionConfigVersion: notImplemented,
-    knowledgeDocuments: []
+    id: String(row.id),
+    code: String(row.code),
+    name: String(row.name),
+    description: String(row.description ?? ""),
+    teamId: String(row.team_id),
+    ownerId: String(row.owner_id),
+    status: String(row.status) as OpcAgentPositionStatus,
+    currentVersion: Number(row.current_version ?? 0),
+    capabilities: parseJsonColumn<OpcAgentPositionCapabilities>(row.capabilities_json, EMPTY_CAPABILITIES),
+    config: parseJsonColumn<OpcAgentPositionConfig>(row.config_json, EMPTY_CONFIG),
+    createdAt: toIso(row.created_at),
+    updatedAt: toIso(row.updated_at)
   };
 }
 
-/** 存储解析：CRM_STORE=mysql 时返回 MySQL 接口层预留实现（使用时会抛出说明性错误）。 */
+function mapConfigVersionRow(row: MysqlRow): OpcAgentPositionConfigVersion {
+  return {
+    positionId: String(row.position_id),
+    version: Number(row.version),
+    revision: String(row.revision),
+    capabilities: parseJsonColumn<OpcAgentPositionCapabilities>(row.capabilities_json, EMPTY_CAPABILITIES),
+    config: parseJsonColumn<OpcAgentPositionConfig>(row.config_json, EMPTY_CONFIG),
+    status: String(row.status) as "current" | "retired",
+    publishedBy: String(row.published_by),
+    publishedAt: toIso(row.published_at)
+  };
+}
+
+/**
+ * MySQL 实现（36 号已建 opc_agent_registry / opc_agent_config_version 表）。
+ * 使用调用方传入的连接池，不自建连接、不执行 DDL。
+ */
+export function createMysqlOpcAgentRegistryStore(
+  pool: import("mysql2/promise").Pool,
+  crmStore?: CrmStore
+): OpcAgentRegistryStore {
+  return {
+    mode: "mysql",
+    async listOpcAgentPositions() {
+      const [rows] = await pool.query("SELECT * FROM opc_agent_registry ORDER BY updated_at DESC");
+      return (rows as MysqlRow[]).map(mapPositionRow);
+    },
+    async findOpcAgentPositionById(id) {
+      const [rows] = await pool.query("SELECT * FROM opc_agent_registry WHERE id = ? LIMIT 1", [id]);
+      const row = (rows as MysqlRow[])[0];
+      return row ? mapPositionRow(row) : undefined;
+    },
+    async findOpcAgentPositionByCode(code, teamId) {
+      const [rows] = await pool.query(
+        "SELECT * FROM opc_agent_registry WHERE code = ? AND team_id = ? LIMIT 1",
+        [code, teamId]
+      );
+      const row = (rows as MysqlRow[])[0];
+      return row ? mapPositionRow(row) : undefined;
+    },
+    async saveOpcAgentPosition(record) {
+      await pool.query(
+        `INSERT INTO opc_agent_registry
+          (id, code, name, description, team_id, owner_id, status, current_version, capabilities_json, config_json, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON DUPLICATE KEY UPDATE
+          name = VALUES(name), description = VALUES(description), status = VALUES(status),
+          current_version = VALUES(current_version), capabilities_json = VALUES(capabilities_json),
+          config_json = VALUES(config_json), updated_at = VALUES(updated_at)`,
+        [
+          record.id, record.code, record.name, record.description, record.teamId, record.ownerId,
+          record.status, record.currentVersion, JSON.stringify(record.capabilities), JSON.stringify(record.config),
+          toMysqlDate(record.createdAt), toMysqlDate(record.updatedAt)
+        ]
+      );
+    },
+    async deleteOpcAgentPosition(id) {
+      await pool.query("DELETE FROM opc_agent_registry WHERE id = ?", [id]);
+    },
+    async listOpcAgentPositionConfigVersions(positionId) {
+      const [rows] = await pool.query(
+        "SELECT * FROM opc_agent_config_version WHERE position_id = ? ORDER BY version DESC",
+        [positionId]
+      );
+      return (rows as MysqlRow[]).map(mapConfigVersionRow);
+    },
+    async saveOpcAgentPositionConfigVersion(version) {
+      await pool.query(
+        `INSERT INTO opc_agent_config_version
+          (id, position_id, version, revision, capabilities_json, config_json, status, published_by, published_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON DUPLICATE KEY UPDATE
+          status = VALUES(status), capabilities_json = VALUES(capabilities_json),
+          config_json = VALUES(config_json), published_by = VALUES(published_by),
+          published_at = VALUES(published_at)`,
+        [
+          `${version.positionId}@${version.version}`, version.positionId, version.version, version.revision,
+          JSON.stringify(version.capabilities), JSON.stringify(version.config), version.status,
+          version.publishedBy, toMysqlDate(version.publishedAt)
+        ]
+      );
+    },
+    knowledgeDocuments: [],
+    crmStore
+  };
+}
+
+/** 存储解析：CRM_STORE=mysql 时需调用方显式传入连接池（见 createMysqlOpcAgentRegistryStore）。 */
 export function resolveOpcAgentRegistryStore(): OpcAgentRegistryStore {
-  return process.env.CRM_STORE === "mysql"
-    ? createMysqlOpcAgentRegistryStore()
-    : createMemoryOpcAgentRegistryStore();
+  if (process.env.CRM_STORE === "mysql") {
+    throw new Error(OPC_AGENT_REGISTRY_MYSQL_NOT_IMPLEMENTED);
+  }
+  return createMemoryOpcAgentRegistryStore();
 }
 
 /**
  * CrmStore 形状适配：listAgentKnowledgeDocuments 只读取 store.agentKnowledgeDocuments
  * （distillationDocuments 恒空、不再读 store 其他字段），内存实现直接适配复用其
- * 可见性/排序/过滤逻辑，避免复制代码；MySQL 接入后传入真实 CrmStore 即可。
+ * 可见性/排序/过滤逻辑，避免复制代码；MySQL 实现优先使用调用方注入的真实 CrmStore。
  */
 function buildKnowledgeStoreAdapter(registry: OpcAgentRegistryStore): CrmStore {
+  if (registry.crmStore) return registry.crmStore;
   return { agentKnowledgeDocuments: registry.knowledgeDocuments } as unknown as CrmStore;
 }
 
@@ -289,7 +436,7 @@ function parsePositionConfig(raw: unknown) {
   return positionConfigSchema.parse(raw ?? {});
 }
 
-function publishConfigVersion(
+async function publishConfigVersion(
   registry: OpcAgentRegistryStore,
   actor: SessionUser,
   position: OpcAgentPositionRecord,
@@ -298,9 +445,9 @@ function publishConfigVersion(
 ) {
   const now = new Date().toISOString();
   const version = position.currentVersion + 1;
-  for (const existing of registry.listOpcAgentPositionConfigVersions(position.id)) {
+  for (const existing of await registry.listOpcAgentPositionConfigVersions(position.id)) {
     if (existing.status === "current") {
-      registry.saveOpcAgentPositionConfigVersion({ ...existing, status: "retired" });
+      await registry.saveOpcAgentPositionConfigVersion({ ...existing, status: "retired" });
     }
   }
   const record: OpcAgentPositionConfigVersion = {
@@ -313,7 +460,7 @@ function publishConfigVersion(
     publishedBy: actor.id,
     publishedAt: now
   };
-  registry.saveOpcAgentPositionConfigVersion(record);
+  await registry.saveOpcAgentPositionConfigVersion(record);
   position.currentVersion = version;
   position.capabilities = capabilities;
   position.config = config;
@@ -325,7 +472,7 @@ function publishConfigVersion(
 // 服务 API：登记 / 岗位 / 能力 / 状态 / 配置版本
 // ---------------------------------------------------------------------------
 
-export function createOpcAgentPosition(
+export async function createOpcAgentPosition(
   registry: OpcAgentRegistryStore,
   actor: SessionUser,
   rawInput: unknown
@@ -337,7 +484,7 @@ export function createOpcAgentPosition(
   validateOpcCapabilityPermissionCodes(capabilities.permissionCodes);
   validateOpcCapabilitySkillRefs(capabilities.skillRefs);
   validateOpcCapabilityKnowledgeRefs(registry, actor, capabilities.knowledgeRefs);
-  if (registry.findOpcAgentPositionByCode(input.code, actor.teamId)) {
+  if (await registry.findOpcAgentPositionByCode(input.code, actor.teamId)) {
     throw new Error(`岗位编码 ${input.code} 在当前团队已存在`);
   }
   const now = new Date().toISOString();
@@ -355,26 +502,27 @@ export function createOpcAgentPosition(
     createdAt: now,
     updatedAt: now
   };
-  registry.saveOpcAgentPosition(position);
-  publishConfigVersion(registry, actor, position, capabilities, config);
-  registry.saveOpcAgentPosition(position);
+  await registry.saveOpcAgentPosition(position);
+  await publishConfigVersion(registry, actor, position, capabilities, config);
+  await registry.saveOpcAgentPosition(position);
   return position;
 }
 
-export function listOpcAgentPositions(registry: OpcAgentRegistryStore, actor: SessionUser) {
+export async function listOpcAgentPositions(registry: OpcAgentRegistryStore, actor: SessionUser) {
   if (!canUseOpcAgentRegistry(actor) && !canManageOpcAgentRegistry(actor)) {
     throw new Error("需要 agent.use 或 agent.manage 权限才能查看 Agent 岗位登记");
   }
-  return registry.listOpcAgentPositions()
+  const positions = await registry.listOpcAgentPositions();
+  return positions
     .filter((item) => canAccessOpcAgentPosition(item, actor))
     .sort((left, right) => right.updatedAt.localeCompare(left.updatedAt));
 }
 
-export function getOpcAgentPosition(registry: OpcAgentRegistryStore, actor: SessionUser, id: string) {
+export async function getOpcAgentPosition(registry: OpcAgentRegistryStore, actor: SessionUser, id: string) {
   if (!canUseOpcAgentRegistry(actor) && !canManageOpcAgentRegistry(actor)) {
     throw new Error("需要 agent.use 或 agent.manage 权限才能查看 Agent 岗位登记");
   }
-  const position = registry.findOpcAgentPositionById(id);
+  const position = await registry.findOpcAgentPositionById(id);
   if (!position || !canAccessOpcAgentPosition(position, actor)) {
     throw new Error("Agent 岗位不存在或无权访问");
   }
@@ -382,14 +530,14 @@ export function getOpcAgentPosition(registry: OpcAgentRegistryStore, actor: Sess
 }
 
 /** 更新能力声明与配置：整体发布新配置版本（旧版本标记 retired），不改状态。 */
-export function updateOpcAgentPosition(
+export async function updateOpcAgentPosition(
   registry: OpcAgentRegistryStore,
   actor: SessionUser,
   id: string,
   rawInput: unknown
 ) {
   assertManage(actor);
-  const position = getOpcAgentPosition(registry, actor, id);
+  const position = await getOpcAgentPosition(registry, actor, id);
   if (position.status === "archived") throw new Error("岗位已归档，不能更新");
   const input = opcAgentPositionInputSchema.partial().strict().parse(rawInput);
   const capabilities = parseCapabilities({
@@ -405,20 +553,20 @@ export function updateOpcAgentPosition(
   validateOpcCapabilityKnowledgeRefs(registry, actor, capabilities.knowledgeRefs);
   if (input.name !== undefined) position.name = input.name;
   if (input.description !== undefined) position.description = input.description;
-  publishConfigVersion(registry, actor, position, capabilities, config);
-  registry.saveOpcAgentPosition(position);
+  await publishConfigVersion(registry, actor, position, capabilities, config);
+  await registry.saveOpcAgentPosition(position);
   return position;
 }
 
 /** 状态机：draft → active ⇄ paused；active/paused → archived（终态，不可复活）。 */
-export function setOpcAgentPositionStatus(
+export async function setOpcAgentPositionStatus(
   registry: OpcAgentRegistryStore,
   actor: SessionUser,
   id: string,
   status: OpcAgentPositionStatus
 ) {
   assertManage(actor);
-  const position = getOpcAgentPosition(registry, actor, id);
+  const position = await getOpcAgentPosition(registry, actor, id);
   if (position.status === "archived") throw new Error("岗位已归档（终态），不能变更状态");
   if (status === "archived" && position.status === "draft") {
     throw new Error("草稿岗位请直接删除记录，不走归档状态");
@@ -431,27 +579,29 @@ export function setOpcAgentPositionStatus(
   }
   position.status = status;
   position.updatedAt = new Date().toISOString();
-  registry.saveOpcAgentPosition(position);
+  await registry.saveOpcAgentPosition(position);
   return position;
 }
 
-/** 删除登记记录（仅草稿可删；active/paused 须先归档，保留历史配置版本供审计）。 */
-export function deleteOpcAgentPosition(registry: OpcAgentRegistryStore, actor: SessionUser, id: string) {
+/**
+ * 删除登记记录（仅草稿可删；active/paused 须先归档，保留历史配置版本供审计）。
+ * 经 store.deleteOpcAgentPosition 物理删除（memory 与 MySQL 行为一致）；
+ * 配置版本行保留（与删除前 memory 行为一致，供审计追溯）。
+ */
+export async function deleteOpcAgentPosition(registry: OpcAgentRegistryStore, actor: SessionUser, id: string) {
   assertManage(actor);
-  const position = getOpcAgentPosition(registry, actor, id);
+  const position = await getOpcAgentPosition(registry, actor, id);
   if (position.status !== "draft") throw new Error("仅草稿岗位可删除；在岗/停岗岗位请先归档");
-  const positions = registry.listOpcAgentPositions();
-  const index = positions.findIndex((item) => item.id === id);
-  if (index >= 0) positions.splice(index, 1);
+  await registry.deleteOpcAgentPosition(id);
   return position;
 }
 
-export function listOpcAgentPositionConfigVersions(
+export async function listOpcAgentPositionConfigVersions(
   registry: OpcAgentRegistryStore,
   actor: SessionUser,
   id: string
 ) {
-  getOpcAgentPosition(registry, actor, id);
+  await getOpcAgentPosition(registry, actor, id);
   return registry.listOpcAgentPositionConfigVersions(id);
 }
 
@@ -480,12 +630,12 @@ export interface OpcAgentPositionCapabilityEnvelope {
  * - skillRefs 解析为 agent-skills 实体（active），knowledgeRefs 解析为
  *   已发布知识文档（系统 + 托管，17号-A4 复用）。
  */
-export function resolveOpcAgentPositionCapabilities(
+export async function resolveOpcAgentPositionCapabilities(
   registry: OpcAgentRegistryStore,
   actor: SessionUser,
   id: string
-): OpcAgentPositionCapabilityEnvelope {
-  const position = getOpcAgentPosition(registry, actor, id);
+): Promise<OpcAgentPositionCapabilityEnvelope> {
+  const position = await getOpcAgentPosition(registry, actor, id);
   if (!canUseOpcAgentRegistry(actor)) throw new Error("需要 agent.use 权限才能派发 Agent 岗位任务");
   if (position.status !== "active") throw new Error(`岗位 ${position.code} 当前状态为 ${position.status}，不在岗`);
   const missingPermissionCodes = [...new Set(position.capabilities.permissionCodes)]
@@ -532,13 +682,13 @@ export interface OpcAgentDispatchPlan {
  * Supervisor T14 派单计划接口预留：仅生成派单计划（能力包 + 目标串 + 审批/熔断参数），
  * 不创建 Mission、不触发执行——执行编排由 Supervisor（T14）包装既有内核（17号-A3）完成。
  */
-export function planOpcAgentDispatch(
+export async function planOpcAgentDispatch(
   registry: OpcAgentRegistryStore,
   actor: SessionUser,
   id: string,
   request: OpcAgentDispatchRequest
-): OpcAgentDispatchPlan {
-  const capabilities = resolveOpcAgentPositionCapabilities(registry, actor, id);
+): Promise<OpcAgentDispatchPlan> {
+  const capabilities = await resolveOpcAgentPositionCapabilities(registry, actor, id);
   const goal = capabilities.config.goalTemplate
     ? `${capabilities.config.goalTemplate}\n${request.goal}`.trim()
     : request.goal.trim();

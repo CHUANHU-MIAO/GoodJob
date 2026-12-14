@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import {
   OPC_AGENT_SUPERVISOR_MYSQL_FIELD_DESIGN_DRAFT,
-  OPC_AGENT_SUPERVISOR_MYSQL_NOT_IMPLEMENTED,
   createMemoryOpcSupervisorStore,
   createMysqlOpcSupervisorStore,
   dispatchOpcAgentTask,
@@ -11,6 +10,7 @@ import {
   listOpcSupervisorEscalations,
   reportOpcSupervisorMissionFailure,
   resolveOpcSupervisorEscalation,
+  resolveOpcSupervisorStore,
   retryOpcSupervisorDispatch,
   selectOpcAgentCandidate,
   type OpcSupervisorMissionFactory
@@ -48,7 +48,7 @@ assert.equal(activeSkillId, "system-overview");
 
 // 岗位登记（T10 复用）：inquiry-handler（串行）+ lead-mover（需要 lead.assign）
 const registry = createMemoryOpcAgentRegistryStore();
-const inquiry = createOpcAgentPosition(registry, manager, {
+const inquiry = await createOpcAgentPosition(registry, manager, {
   code: "inquiry-handler",
   name: "询盘处理 Agent",
   capabilities: {
@@ -66,13 +66,13 @@ const inquiry = createOpcAgentPosition(registry, manager, {
     notes: "首期串行"
   }
 });
-const leadMover = createOpcAgentPosition(registry, manager, {
+const leadMover = await createOpcAgentPosition(registry, manager, {
   code: "lead-mover",
   name: "线索分派 Agent",
   capabilities: { skillRefs: ["system-overview"], permissionCodes: ["lead.assign", "agent.use"] }
 });
-setOpcAgentPositionStatus(registry, manager, inquiry.id, "active");
-setOpcAgentPositionStatus(registry, manager, leadMover.id, "active");
+await setOpcAgentPositionStatus(registry, manager, inquiry.id, "active");
+await setOpcAgentPositionStatus(registry, manager, leadMover.id, "active");
 
 // 内核包装工厂（测试替身：记录调用，可按调用次序失败）
 function kernelFactory(options: { failFirst?: number; idPrefix?: string } = {}) {
@@ -93,7 +93,7 @@ const supervisor = createMemoryOpcSupervisorStore();
 assert.equal(supervisor.mode, "memory");
 
 // 1. Agent 选择：能力匹配 + 权限求交（纯选择，不派单）
-const selection = selectOpcAgentCandidate(registry, operator, {
+const selection = await selectOpcAgentCandidate(registry, operator, {
   skills: ["system-overview"], tools: ["api.read"], knowledge: [], models: [], permissionCodes: ["lead.read"]
 });
 assert.equal(selection.outcome, "matched");
@@ -102,7 +102,7 @@ assert.equal(selection.best?.score, 1);
 assert.equal(selection.best?.missingActorPermissionCodes.length, 0);
 
 // 2. Agent 选择：能力不匹配（需求 tools 无岗位声明覆盖）
-const mismatch = selectOpcAgentCandidate(registry, operator, {
+const mismatch = await selectOpcAgentCandidate(registry, operator, {
   skills: [], knowledge: [], tools: ["api.write"], models: [], permissionCodes: []
 });
 assert.equal(mismatch.outcome, "requirement_unmatched");
@@ -110,7 +110,7 @@ assert.equal(mismatch.best, null);
 assert.match(mismatch.reason, /api\.write/);
 
 // 3. Agent 选择：权限码求交失败（lead.assign 已声明但操作者未持有）
-const permissionGap = selectOpcAgentCandidate(registry, operator, {
+const permissionGap = await selectOpcAgentCandidate(registry, operator, {
   skills: [], knowledge: [], tools: [], models: [], permissionCodes: ["lead.assign"]
 });
 assert.equal(permissionGap.outcome, "actor_permission");
@@ -121,7 +121,7 @@ await assert.rejects(
   () => dispatchOpcAgentTask(supervisor, registry, nobody, { taskKey: "task-deny-1", goal: "处理询盘" }, kernelFactory().factory),
   /agent\.use/
 );
-assert.equal(listOpcSupervisorAuditTrail(supervisor, nobody, "task-deny-1")[0]?.decision, "rejected_permission");
+assert.equal((await listOpcSupervisorAuditTrail(supervisor, nobody, "task-deny-1"))[0]?.decision, "rejected_permission");
 
 // 5. 派单主流程：选择 → 权限闸门 → Mission 创建 → 审计
 const kernelA = kernelFactory();
@@ -141,7 +141,7 @@ assert.match(kernelA.calls[0]?.goal || "", /^按询盘处理规范执行：/);
 assert.equal(kernelA.calls[0]?.context.automationPolicy, "approval");
 assert.equal(kernelA.calls[0]?.context.conversationId, dispatched.dispatch.conversationId);
 // 审计留痕：谁派给谁、为什么、依据什么能力
-const auditDispatched = listOpcSupervisorAuditTrail(supervisor, operator, "task-inquiry-001")
+const auditDispatched = (await listOpcSupervisorAuditTrail(supervisor, operator, "task-inquiry-001"))
   .find((item) => item.decision === "dispatched");
 assert.ok(auditDispatched);
 assert.equal(auditDispatched.actorId, "operator-1");
@@ -170,7 +170,7 @@ await assert.rejects(
   }, kernelB.factory),
   /并发 Mission 已达上限/
 );
-assert.equal(listOpcSupervisorAuditTrail(supervisor, operator, "task-inquiry-002")[0]?.decision, "rejected_capacity");
+assert.equal((await listOpcSupervisorAuditTrail(supervisor, operator, "task-inquiry-002"))[0]?.decision, "rejected_capacity");
 assert.equal(kernelB.count(), 0);
 
 // 8. 创建期有限重试：首次创建失败、第二次成功 → dispatched（attempt 2/2）
@@ -185,7 +185,7 @@ assert.equal(retried.dispatch.positionCode, "lead-mover");
 assert.equal(retried.dispatch.status, "dispatched");
 assert.equal(retried.dispatch.attemptCount, 2);
 assert.equal(kernelC.count(), 2);
-const retryAudit = listOpcSupervisorAuditTrail(supervisor, manager, "task-lead-move-001")
+const retryAudit = (await listOpcSupervisorAuditTrail(supervisor, manager, "task-lead-move-001"))
   .filter((item) => item.decision === "mission_create_retry");
 assert.equal(retryAudit.length, 1);
 
@@ -202,10 +202,10 @@ await assert.rejects(
   /已转人工/
 );
 assert.equal(kernelD.count(), 2);
-const exhaustedDispatch = supervisorB.findDispatchByTaskKey(operator.teamId, "task-exhaust-001");
+const exhaustedDispatch = await supervisorB.findDispatchByTaskKey(operator.teamId, "task-exhaust-001");
 assert.equal(exhaustedDispatch?.status, "escalated");
 assert.equal(exhaustedDispatch?.attemptCount, 2);
-const escalation = listOpcSupervisorEscalations(supervisorB, operator)[0];
+const escalation = (await listOpcSupervisorEscalations(supervisorB, operator))[0];
 assert.equal(escalation?.status, "open");
 assert.equal(escalation?.escalationUserId, "human-1");
 assert.match(escalation?.reason || "", /重试耗尽/);
@@ -218,7 +218,7 @@ const runDispatch = await dispatchOpcAgentTask(supervisorC, registry, operator, 
   goal: "处理询盘并生成跟进待办",
   requirement: { skills: ["system-overview"], tools: ["api.read"] }
 }, kernelE.factory);
-const reported = reportOpcSupervisorMissionFailure(
+const reported = await reportOpcSupervisorMissionFailure(
   supervisorC, registry, operator, runDispatch.dispatch.id, "内核 Mission 步骤执行失败：模型超时"
 );
 assert.equal(reported.action, "retry_scheduled");
@@ -229,7 +229,7 @@ assert.equal(retryAgain.action, "re_dispatched");
 assert.equal(retryAgain.dispatch.status, "dispatched");
 assert.equal(retryAgain.dispatch.attemptCount, 2);
 assert.match(retryAgain.dispatch.missionRunId, /^agr_retry2_1$/);
-const reDispatchAudit = listOpcSupervisorAuditTrail(supervisorC, operator, "task-run-001")
+const reDispatchAudit = (await listOpcSupervisorAuditTrail(supervisorC, operator, "task-run-001"))
   .find((item) => item.decision === "retry_dispatched");
 assert.match(reDispatchAudit?.reason || "", /新 Mission=/);
 
@@ -239,12 +239,12 @@ const failed = await retryOpcSupervisorDispatch(supervisorC, registry, operator,
 assert.equal(failed.action, "escalated");
 assert.equal(failed.dispatch.status, "escalated");
 assert.equal(failed.escalation?.escalationUserId, "human-1");
-const resolved = resolveOpcSupervisorEscalation(supervisorC, manager, failed.escalation!.id, "已人工跟进询盘并回复客户");
+const resolved = await resolveOpcSupervisorEscalation(supervisorC, manager, failed.escalation!.id, "已人工跟进询盘并回复客户");
 assert.equal(resolved.status, "resolved");
 assert.equal(resolved.resolvedBy, "manager-1");
-assert.equal(supervisorC.findDispatchById(runDispatch.dispatch.id)?.status, "resolved");
+assert.equal((await supervisorC.findDispatchById(runDispatch.dispatch.id))?.status, "resolved");
 assert.equal(
-  listOpcSupervisorAuditTrail(supervisorC, operator, "task-run-001").find((item) => item.decision === "escalation_resolved")?.decision,
+  (await listOpcSupervisorAuditTrail(supervisorC, operator, "task-run-001")).find((item) => item.decision === "escalation_resolved")?.decision,
   "escalation_resolved"
 );
 
@@ -260,15 +260,15 @@ await assert.rejects(
   async () => escalateOpcSupervisorDispatch(supervisorD, registry, operator, manualDispatch.dispatch.id, "越权转人工"),
   /仅派单人或具备 agent\.manage/
 );
-const manualEscalation = escalateOpcSupervisorDispatch(supervisorD, registry, manager, manualDispatch.dispatch.id, "人工判断需换岗位");
+const manualEscalation = await escalateOpcSupervisorDispatch(supervisorD, registry, manager, manualDispatch.dispatch.id, "人工判断需换岗位");
 assert.equal(manualEscalation.status, "open");
-assert.equal(supervisorD.findDispatchById(manualDispatch.dispatch.id)?.status, "escalated");
+assert.equal((await supervisorD.findDispatchById(manualDispatch.dispatch.id))?.status, "escalated");
 await assert.rejects(
   async () => resolveOpcSupervisorEscalation(supervisorD, operator, manualEscalation.id),
   /仅指定处置人/
 );
-resolveOpcSupervisorEscalation(supervisorD, manager, manualEscalation.id, "已改派");
-assert.equal(supervisorD.findDispatchById(manualDispatch.dispatch.id)?.status, "resolved");
+await resolveOpcSupervisorEscalation(supervisorD, manager, manualEscalation.id, "已改派");
+assert.equal((await supervisorD.findDispatchById(manualDispatch.dispatch.id))?.status, "resolved");
 
 // 13. 失败上报权限/状态闸
 await assert.rejects(
@@ -291,23 +291,33 @@ await assert.rejects(
   /inquiry-handler 不满足任务需求/
 );
 assert.equal(
-  listOpcSupervisorAuditTrail(supervisorD, operator, "task-pref-001")[0]?.decision,
+  (await listOpcSupervisorAuditTrail(supervisorD, operator, "task-pref-001"))[0]?.decision,
   "rejected_capability_mismatch"
 );
 
-// 15. MySQL 接口层预留：全部方法抛 not-implemented，不执行任何 DDL
-const mysqlSupervisor = createMysqlOpcSupervisorStore();
+// 15. MySQL 实现（36 号已建表）：接口异步可用（假连接池只记录 SQL、返回空结果集）+ 解析器行为
+const executedSql: string[] = [];
+const fakePool = {
+  query: async (sql: string) => {
+    executedSql.push(sql.replace(/\s+/g, " ").trim());
+    return [[], []];
+  }
+} as unknown as import("mysql2/promise").Pool;
+const mysqlSupervisor = createMysqlOpcSupervisorStore(fakePool);
 assert.equal(mysqlSupervisor.mode, "mysql");
-assert.throws(() => mysqlSupervisor.listDispatches(), new RegExp(OPC_AGENT_SUPERVISOR_MYSQL_NOT_IMPLEMENTED.slice(0, 20)));
-assert.throws(() => mysqlSupervisor.findDispatchById("x"), /未启用/);
-assert.throws(() => mysqlSupervisor.findDispatchByTaskKey("t", "k"), /未启用/);
-assert.throws(() => mysqlSupervisor.saveDispatch({} as never), /未启用/);
-assert.throws(() => mysqlSupervisor.listAuditEvents(), /未启用/);
-assert.throws(() => mysqlSupervisor.saveAuditEvent({} as never), /未启用/);
-assert.throws(() => mysqlSupervisor.listEscalations(), /未启用/);
-assert.throws(() => mysqlSupervisor.saveEscalation({} as never), /未启用/);
+assert.deepEqual(await mysqlSupervisor.listDispatches(), []);
+assert.equal(await mysqlSupervisor.findDispatchById("x"), undefined);
+assert.equal(await mysqlSupervisor.findDispatchByTaskKey("t", "k"), undefined);
+await mysqlSupervisor.saveDispatch({} as never);
+await mysqlSupervisor.saveAuditEvent({} as never);
+await mysqlSupervisor.saveEscalation({} as never);
+assert.ok(executedSql.some((sql) => sql.includes("opc_agent_dispatch")));
+assert.ok(executedSql.some((sql) => sql.includes("opc_agent_dispatch_audit")));
+assert.ok(executedSql.some((sql) => sql.includes("opc_agent_escalation")));
+// 存储解析：未启用 CRM_STORE=mysql 时返回 memory（mysql 模式需显式传池，见 createMysqlOpcSupervisorStore）
+assert.equal(resolveOpcSupervisorStore().mode, "memory");
 
-// 16. 表字段设计草案存在且不执行（数据结构仅供 30 号报告与 T17 评审引用）
+// 16. 表字段设计草案（36 号已按草案建表，本常量保留作字段设计留痕）
 assert.equal(OPC_AGENT_SUPERVISOR_MYSQL_FIELD_DESIGN_DRAFT.tables.length, 3);
 assert.equal(OPC_AGENT_SUPERVISOR_MYSQL_FIELD_DESIGN_DRAFT.tables[0]?.table, "opc_agent_dispatch");
 assert.equal(OPC_AGENT_SUPERVISOR_MYSQL_FIELD_DESIGN_DRAFT.tables[1]?.table, "opc_agent_dispatch_audit");
@@ -315,11 +325,11 @@ assert.equal(OPC_AGENT_SUPERVISOR_MYSQL_FIELD_DESIGN_DRAFT.tables[2]?.table, "op
 
 console.log(JSON.stringify({
   ok: true,
-  dispatches: listOpcSupervisorDispatches(supervisor, operator).map((item) => ({
+  dispatches: (await listOpcSupervisorDispatches(supervisor, operator)).map((item) => ({
     taskKey: item.taskKey, positionCode: item.positionCode, status: item.status, attemptCount: item.attemptCount
   })),
-  auditEvents: listOpcSupervisorAuditTrail(supervisor, operator).length,
-  escalationsResolved: listOpcSupervisorEscalations(supervisorC, operator).filter((item) => item.status === "resolved").length,
-  mysqlReserved: true,
+  auditEvents: (await listOpcSupervisorAuditTrail(supervisor, operator)).length,
+  escalationsResolved: (await listOpcSupervisorEscalations(supervisorC, operator)).filter((item) => item.status === "resolved").length,
+  mysqlImplemented: true,
   fieldDesignDraftTables: OPC_AGENT_SUPERVISOR_MYSQL_FIELD_DESIGN_DRAFT.tables.map((table) => table.table)
 }, null, 2));
