@@ -480,12 +480,14 @@ log "读取 MySQL 现有结构并执行幂等增量迁移（不创建数据库�
 runuser -u "$APP_USER" -- env \
   HOME="/var/lib/$APP_USER" \
   DATABASE_URL="$database_url" \
+  APP_DATABASE_PROFILE=production \
   GOODJOB_RELEASE_ID="$RELEASE_ID" \
   node "$RELEASE_DIR/backend/dist/migrate-mysql.js"
 
 cat > "$ENV_FILE" <<EOF
 NODE_ENV=production
 CRM_STORE=mysql
+APP_DATABASE_PROFILE=production
 DATABASE_URL=$database_url
 PORT=$BACKEND_PORT
 BACKEND_HOST=127.0.0.1
