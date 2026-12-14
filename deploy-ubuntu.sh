@@ -483,6 +483,25 @@ runuser -u "$APP_USER" -- env HOME="/var/lib/$APP_USER" \
 [[ -f "$RELEASE_DIR/backend/dist/migrate-mysql.js" ]] || die "MySQL 增量迁移程序不存在"
 [[ -f "$RELEASE_DIR/frontend/dist/index.html" ]] || die "前端构建产物不存在"
 
+log "引导生产 website lead ingress 私有设置（幂等）"
+runuser -u "$APP_USER" -- env HOME="/var/lib/$APP_USER" node --input-type=module -e "
+import { randomBytes } from 'node:crypto';
+const m = await import('file://$RELEASE_DIR/backend/dist/website-lead-ingress-settings.js');
+let existing = { enabled: false };
+try { existing = m.readWebsiteLeadIngressSettings(); } catch (e) { if (!/ENOENT|could not be read/.test(e.message)) throw e; }
+if (!existing.enabled) {
+  m.writeWebsiteLeadIngressSettings({
+    schemaVersion: 1,
+    enabled: true,
+    ownerId: 'platform',
+    current: { id: 'default', secret: randomBytes(36).toString('base64url') }
+  });
+  console.log('website lead ingress enabled');
+} else {
+  console.log('website lead ingress already enabled');
+}
+"
+
 encoded_password="$(url_encode "$DB_PASSWORD")"
 database_url="mysql://$DB_USER:$encoded_password@127.0.0.1:3306/$DB_NAME"
 log "读取 MySQL 现有结构并执行幂等增量迁移（不创建数据库备份）"
