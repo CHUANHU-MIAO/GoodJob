@@ -13,7 +13,7 @@
 
 ### 1.1 注册机制
 
-- 入口 `backend/src/server.ts`（共 122 行）：从 `server-core.js` 导入 `app` 与 `startServer`，按固定顺序调用 29 个 `register*Routes(app)`（批次4 移除 registerCommunicationRoutes），随后 `registerSwagger(app)`，最后挂全局错误处理中间件（server.ts:77-110，特殊处理 `MysqlDataImportError`、`EngineUnavailableError`、`ZodError`、413/400）。注册顺序决定匹配顺序，server.ts:7 注释明确警告勿随意调整。
+- 入口 `backend/src/server.ts`（共 122 行）：从 `server-core.js` 导入 `app` 与 `startServer`，按固定顺序调用 **25 个** `register*Routes(app)`（批次2/3/4 移除 lead-ads/social/commission/knowledge-exams/communication 注册；routes/ 共 26 文件，`duplicates.ts` 导出 `registerDuplicateRoutes` 但 **server.ts 无注册调用**，2026-12-13 实测校正，原登记 29 有误），随后 `registerSwagger(app)`，最后挂全局错误处理中间件（server.ts:77-110，特殊处理 `MysqlDataImportError`、`EngineUnavailableError`、`ZodError`、413/400）。注册顺序决定匹配顺序，server.ts:7 注释明确警告勿随意调整。
 - 全局中间件与闸门在 `server-core.ts`：helmet（:335）、CORS（:346）、（批次4: `/whatsapp-plugin/api` → communicationProxy 反代已随通信模块退出删除）、`/api` 限流 `apiLimiter`（:402）、`/api/integrations` → `integrationHttpRouter`（:413，来自 `backend/src/integrations/integration-http-routes.ts`）、以及按路径前缀批量挂 `requireAuth` + IAM 权限闸（server-core.ts:490-544：customers/leads/deals/suppliers、ai-background-research、daily-reports、reports、dashboard、problems 等 15 组前缀）。
 - 所有路由 handler 均为 `app.get/post/put/patch/delete` 直挂（无 Express Router 子挂载，除 integrations），共享 `asyncRoute` 包装（server-core.ts:654）。
 
@@ -53,7 +53,7 @@
 | 27 | lead-finder.ts | 14 | `/api/lead-finder/*` | 搜客：自由搜索、目标解析、launch、lfind 任务、数据源配置/测试、Excel 导入 |
 | 28 | prospecting.ts | 45 | `/api/prospect-*`（campaigns、runs、schedules、super-search、strategies、agent-jobs）、`/api/prospects/:id/convert-*` | 搜客执行面：活动、运行（含 SSE 事件流 :events/stream）、策略与建议、调度、通用任务队列、候选转线索/客户 |
 | 29 | reports.ts | 6 | `/api/dashboard/*`、`/api/reports/executive` | 仪表盘汇总/排行/徽章、经营报表 |
-| 30 | duplicates.ts | 1 | `/api/duplicates/check` | 重复实体检测 |
+| 30 | duplicates.ts | 1 | `/api/duplicates/check` | 重复实体检测。**未注册**：`registerDuplicateRoutes` 在 server.ts 无调用方（2026-12-13 实测校正），该端点当前不可达；去重口径经 `entityDuplicateKey` 在 customers/workspace 创建侧生效 |
 
 另挂载（非 routes/*.ts）：
 - `integration-http-routes.ts`（backend/src/integrations/）→ `app.use("/api/integrations", integrationHttpRouter)`（server-core.ts:413），内部约 31 个端点（catalog/connections/oauth/webhooks/tools/approvals/calls/usage）。
@@ -127,7 +127,7 @@
 
 - 源头：`routes/lead-finder.ts`（free-search/launch/lfind-tasks，`lead-finder-launch.ts`）与 prospect campaign/strategy → 生成 run → Worker 经 `ProspectProviderDispatcher` 调 lead-providers（`LEAD_PROVIDERS`，server-core.ts:163）与 AI 搜索提供方抓取 → `prospect-website-discovery`/`prospect-ai-website-discovery` 补官网 → 候选写入 `store.websiteOpportunities`。
 - **ICP 评分**：`prospect-scorecard.ts`（`refreshProspectScorecard`/`buildProspectScorecard`）被 prospect-deep-mining.ts:10、prospect-identity-bootstrap.ts:3、prospect-outreach-eligibility.ts:1、prospect-qualification-workflow.ts:11、prospect-runs.ts:26、prospect-super-search.ts:33、server-core.ts:238 共 7 处引用——是获客域内最高扇入模块。REST 挂点 `POST /api/prospect-list/:id/qualification/icp`（prospect-list.ts）。
-- **去重**：`entity-duplicates.ts`（`entityDuplicateKey`，server-core.ts:1615 引用）+ `prospect-dedupe`（测试存在）+ `/api/duplicates/check`（routes/duplicates.ts）。
+- **去重**：`entity-duplicates.ts`（`entityDuplicateKey`，server-core.ts:1615 引用）+ `prospect-dedupe`（测试存在）+ `/api/duplicates/check`（routes/duplicates.ts；**该路由文件未在 server.ts 注册，端点当前不可达**，见 §1.2 #30）。
 - 候选→线索/客户：`prospects/:id/convert-to-lead|convert-to-customer`（routes/prospecting.ts:219/284），走 `prospect-lead-conversion.ts` / `prospect-customer-conversion.ts`（server-core.ts:194-197 引入，channel 常量 `PROSPECT_LEAD_SOURCE_CHANNEL`）。
 
 ### 4.3 只读 vs 对外写（客观区分）
@@ -243,6 +243,7 @@
 
 | 日期 | 触发 commit | 更新范围 | 执行 Agent |
 | --- | --- | --- | --- |
+| 2026-12-13 | 待补登（本次修订，HEAD `68d810a` 工作区修改） | §1.1 注册数校正：server.ts 实测注册 25 个 `register*Routes` + registerSwagger（原登记 29 与实测不符，26 号 C-11）；§1.2 #30 与 §4.2 标注 duplicates.ts（`registerDuplicateRoutes`）无调用方、未注册，`/api/duplicates/check` 当前不可达 | 文档治理 Agent（general-purpose-1） |
 | 2026-12-13 | `fa12919467ceeace719eb3279503c6127c0fd6a2`（批次2） | 路由注册表变化：lead-ads.ts(#13)、social.ts(#15) 标注批次2移除，路由文件 30→28；iam.ts 平台运营端点 `/api/platform/v1/*` 移除；前端视图模块 social/wecom/lead-ads 删除、platform-approvals 移除平台运维层 | 批次2 执行 Agent |
 | 2026-12-13 | `1b81049ec87b55cce05357d1f8b89e3972c1ded7`（缺陷修复批） | Agent 操作契约：注册 `POST /api/lead-finder/excel-imports`（filename+contentBase64，补 task.id 完成证据）；runner 三个 CLI 适配器 spawn 统一走 src/cli-spawn.ts（Windows .mjs 包装，调用关系不变） | 主控 |
 | 2026-12-13 | `47e8340c843d7dcf524c027d4bc1137ff7a60a6b`（批次3） | 路由注册表：commission.ts(#16)、knowledge-exams.ts(#19) 标注批次3移除，新增 knowledge-governance.ts(#19a, 11 端点)；agent.ts 66→54 端点（移除 customer-maintenance/sales-* 组）；server-core 轮询表移除 CustomerMaintenanceRunner/SalesTrainingRunner；前端模块清单 53→50（移除 commission/exams/sales-training/sales-skill-center，新增 database-maintenance-core.ts）；data-view 视图区块 commission/exam/question-bank/maintenance-center/sales-distillation/sales-skill-center 整块注释（标"批次3"）；agent-api-contracts 移除考试 19 条与提成 11 条契约；Agent 目标域/契约/导航修剪 sales-training、distillation、exam、commission | 批次3 执行 Agent |

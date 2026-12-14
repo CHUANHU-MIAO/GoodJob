@@ -163,6 +163,14 @@ function scanDatabase() {
   };
 }
 
+/** server.ts 路由注册数：统计 register*Routes( 调用次数（registerSwagger 不计入；02 §1.1 口径） */
+function scanServerRouteRegistrations() {
+  const text = readText("backend/src/server.ts");
+  const calls = text.match(/register[A-Z][A-Za-z]*Routes\s*\(/g) || [];
+  const unregistered = ["duplicates.ts"]; // 2026-12-13 实测：duplicates.ts 导出 registerDuplicateRoutes 但无调用方
+  return { registrationCount: calls.length };
+}
+
 /** scan 主流程：输出结构稳定、字段命名与 01/02 号索引术语对齐 */
 function runScan() {
   return {
@@ -171,6 +179,7 @@ function runScan() {
     headSha: currentHeadSha(), // 本工具捕捉 SHA（登记到 docs/repo-index/04-index-cli.md）
     workspaces: scanWorkspaces(), // 工作区清单（根 package.json）
     backendRoutes: scanBackendRoutes(), // 路由文件数 / 端点数（术语对齐 02 §1.2）
+    serverRouteRegistrations: scanServerRouteRegistrations(), // server.ts 注册数（术语对齐 02 §1.1，2026-12-13 校正）
     frontendModules: scanFrontendModules(), // 模块数（术语对齐 01 §2.2 / 02 §6）
     composeServices: scanComposeServices(), // compose 服务与 profile 状态（01 §4.3）
     database: scanDatabase(), // 迁移/建表计数（01 §5）
@@ -184,7 +193,9 @@ function runScan() {
 /* ------------------------------------------------------------------ */
 
 // 路由文件级端点计数基线 —— 来源：docs/repo-index/02-code-relations.md §1.2 路由文件清单
-// （批次 4 更新记录行：routes 目录 27→26；server.ts 注册 30→29。已删除文件登记在 ROUTES_EXPECTED_ABSENT）
+// （批次 4 更新记录行：routes 目录 27→26。2026-12-13 注册数校正：server.ts 实测注册 25 个
+//   register*Routes + registerSwagger，duplicates.ts 无调用方未注册，原"注册 30→29"登记有误；
+//   已删除文件登记在 ROUTES_EXPECTED_ABSENT）
 const ROUTES_EXPECTED = {
   "agent.ts": 49, // 02 §1.2 #24（批次3 后 66→54；2026-12-13 CLI 首跑校出原登记 54 与代码不符，实测 49，索引已修正）
   "ai-engine.ts": 8, // #11
@@ -229,6 +240,9 @@ const EXPECTED = {
   workspaces: ["backend", "frontend", "integration-worker", "integration-sdk", "goodjob-runner"],
   // 路由文件数 —— 来源：01 §2.1（"26 个路由文件"）+ 01 更新记录批次4行（27→26）
   routesFileCount: 26,
+  // server.ts register*Routes 注册数 —— 来源：01 §2.1 / 02 §1.1（2026-12-13 实测校正：25 个，
+  // duplicates.ts 未注册；原登记 29 有误，26 号 C-11）
+  serverRouteRegistrations: 25,
   // 前端模块数 —— 来源：02 更新记录批次4行（"前端 modules 50→49"）
   frontendModulesFileCount: 49,
   // compose 服务（name → profiles，[] 表示常驻）—— 来源：01 §4.3 compose 服务清单
@@ -268,6 +282,13 @@ function runCheck(asJson) {
     const ok = scan.backendRoutes.fileCount === EXPECTED.routesFileCount;
     add("backendRoutes.fileCount", ok ? "ok" : "drift", EXPECTED.routesFileCount,
       scan.backendRoutes.fileCount, ok ? undefined : { note: "01 §2.1 / 01 更新记录批次4行" });
+  }
+
+  // 2b. server.ts register*Routes 注册数
+  {
+    const ok = scan.serverRouteRegistrations.registrationCount === EXPECTED.serverRouteRegistrations;
+    add("backendRoutes.serverRegistrations", ok ? "ok" : "drift", EXPECTED.serverRouteRegistrations,
+      scan.serverRouteRegistrations.registrationCount, ok ? undefined : { note: "01 §2.1 / 02 §1.1（2026-12-13 校正）" });
   }
 
   // 3. 已删除路由文件确实不存在

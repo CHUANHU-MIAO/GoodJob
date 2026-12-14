@@ -66,7 +66,7 @@ npm workspaces（根 `package.json`，name: `goodjob-crm`，version 0.1.0，lice
 
 | 文件 | 行数 | 职责 |
 |---|---|---|
-| `backend/src/server.ts` | 122 | API 入口；导入 server-core 的 app/startServer，按原顺序注册 29 个 `register*Routes`（routes/*.ts）+ registerSwagger |
+| `backend/src/server.ts` | 122 | API 入口；导入 server-core 的 app/startServer，按原顺序注册 **25 个** `register*Routes`（routes/*.ts 共 26 文件，`duplicates.ts` 导出 `registerDuplicateRoutes` 但 server.ts **无注册调用**，2026-12-13 实测校正，原登记 29 有误）+ registerSwagger |
 | `backend/src/server-core.ts` | 7,667 | 共享内核：Express 应用实例、全局中间件/权限闸、跨模块共享辅助函数与运行时状态（头部注释自述） |
 | `backend/src/server-network.ts` | 13 | 网络启动辅助（极薄） |
 | `backend/src/store.ts` | 673 | 数据存储门面（CRM_STORE 切换，mysql 路径委托 mysql-store） |
@@ -227,6 +227,7 @@ npm workspaces（根 `package.json`，name: `goodjob-crm`，version 0.1.0，lice
 
 | 日期 | 触发 commit | 更新范围 | 执行 Agent |
 | --- | --- | --- | --- |
+| 2026-12-13 | 待补登（本次修订，HEAD `68d810a` 工作区修改） | §2.1 server.ts 条目注册数校正：实测 server.ts 注册 25 个 `register*Routes` + registerSwagger（逐行 grep 核实），routes/ 26 文件中 `duplicates.ts`（`registerDuplicateRoutes`）无调用方、未注册，`/api/duplicates/check` 端点当前不可达；原登记"29 个注册"与实测不符（26 号 C-11） | 文档治理 Agent（general-purpose-1） |
 | 2026-12-13 | `fa12919467ceeace719eb3279503c6127c0fd6a2`（批次2） | 批次2 移除 SaaS/租户专属与社交运营入口：routes/lead-ads.ts、routes/social.ts、lead-ads-ingress 系列、iam/platform-operations-service.ts、iam-business-tenant-migration.ts、frontend modules social/wecom/lead-ads；routes 目录 30→28 个文件；platform-approvals.ts 移除平台运维层 | 批次2 执行 Agent |
 | 2026-12-13 | `1b81049ec87b55cce05357d1f8b89e3972c1ded7`（缺陷修复批） | goodjob-runner 新增 src/cli-spawn.ts（Windows .mjs/.js/.cjs spawn 包装）；browser-service.ts Windows 检测列表补充 Edge/LOCALAPPDATA Chrome；goodjob-runner、integration-worker 测试脚本改用 run-with-env.mjs；跨平台兼容修复详见 14 号报告 §8 | 主控 |
 | 2026-12-13 | `47e8340c843d7dcf524c027d4bc1137ff7a60a6b`（批次3） | 批次3 处置：routes 目录 28→27（移除 commission.ts、knowledge-exams.ts，新增 knowledge-governance.ts 由后者 11 个 `/api/knowledge/*` 端点逐字迁入）；移除后端 sales-distillation.ts、sales-training.ts、customer-maintenance.ts 及 3 个测试、exam-system-test.ts；server-core 移除 CustomerMaintenanceRunner/SalesTrainingRunner 装配与考试 helper；iam-foundation 移除 commission.read/commission.manage 权限码；connector-catalog 移除 odoo 条目；前端移除 modules commission/exams/sales-training/sales-skill-center（新增 database-maintenance-core.ts 承接 exams.ts 被复用工具），modules 53→50 | 批次3 执行 Agent |
