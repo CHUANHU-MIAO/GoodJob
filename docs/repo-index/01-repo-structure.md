@@ -70,7 +70,7 @@ npm workspaces（根 `package.json`，name: `goodjob-crm`，version 0.1.0，lice
 | `backend/src/server-core.ts` | 7,667 | 共享内核：Express 应用实例、全局中间件/权限闸、跨模块共享辅助函数与运行时状态（头部注释自述） |
 | `backend/src/server-network.ts` | 13 | 网络启动辅助（极薄） |
 | `backend/src/store.ts` | 673 | 数据存储门面（CRM_STORE 切换，mysql 路径委托 mysql-store） |
-| `backend/src/mysql-store.ts` | 15,666 | MySQL 数据层主力：全部表读写 + `migrateMysqlSchema()` 增量迁移 |
+| `backend/src/mysql-store.ts` | 15,841 | MySQL 数据层主力：全部表读写 + `migrateMysqlSchema()` 增量迁移 |
 | `backend/src/types.ts` | 5,110 | 共享类型定义 |
 | `backend/src/ai-agent.ts` | 3,412 | Agent 执行运行时：AgentBackgroundRunner、createAgentPlan、AgentExecutionRuntime |
 | `backend/src/migrate-mysql.ts` | 11 | 迁移 CLI 入口，调用 mysql-store 的 migrateMysqlSchema |
@@ -148,8 +148,8 @@ npm workspaces（根 `package.json`，name: `goodjob-crm`，version 0.1.0，lice
 ## 5. 数据库模型与迁移
 
 - **迁移方式**：无独立迁移文件目录；采用**代码内增量迁移**——`backend/src/migrate-mysql.ts`（11 行 CLI）→ `mysql-store.ts` 的 `migrateMysqlSchema()`；基线 DDL 在 `backend/schema.mysql.sql`（132 张 `CREATE TABLE`）；集成域 21 张表在 `backend/src/integrations/integration-mysql-schema.ts`。另有 `backend/update-db.mjs`、`backend/schema.mysql.sql` 同目录维护。
-- **ORM/客户端**：无 ORM，直接使用 `mysql2` 连接池，SQL 手写于 `mysql-store.ts`（15,666 行）。
-- **主要表清单（按功能域分组，共约 153 张）**：
+- **ORM/客户端**：无 ORM，直接使用 `mysql2` 连接池，SQL 手写于 `mysql-store.ts`（15,841 行）。
+- **主要表清单（按功能域分组，共约 163 张）**：
   - 用户/组织（schema.mysql.sql）：users、teams、roles、permissions、role_permission_bindings、member_role_assignments、member_permission_grants、organization_*（13 张：units、memberships、identity_*、conflict_*、source_bindings 等）、tenants、tenant_*
   - CRM 业务：customers、leads、lead_activities、lead_source_configs/events、deals、customer_activities、competitors、company_profiles、todos、reminders、memos、monthly_sales_records、sales_record_audits、quote_history
   - IAM/审批/平台：approval_*（6 张）、authorization_*、platform_*（8 张：operators、mfa_*、audit_events 等）
@@ -160,6 +160,7 @@ npm workspaces（根 `package.json`，name: `goodjob-crm`，version 0.1.0，lice
   - 知识/考试：knowledge_assets、knowledge_vocabulary、skill_resources、case_studies、problems；exams 系列（6 张）表保留，批次 5 处理（批次3 已移除对应代码）
   - 市场/机会：market_trade_observations、website_opportunities、wecom_messages
   - Provider：provider_catalog、provider_connections、provider_request_logs
+  - OPC（opc_ 前缀，34 号 D-1~D-11 建表批次）：opc_agent_registry、opc_agent_config_version、opc_agent_dispatch、opc_agent_dispatch_audit、opc_agent_escalation、opc_n8n_engine_link、opc_n8n_observed_mirror、opc_monitor_reconciliation、opc_monitor_event_log、opc_mission_terminal_event（10 张，全逻辑关联无物理 FK）；另有 agent_model_calls 4 列增列（usage_source/total_tokens/agent_id/mission_id）
 - **备份脚本**：`deploy/docker-compose/backup.sh`、`restore.sh`、`rollback.sh`；应用内备份逻辑 `backend/src/database-backup.ts`；备份保留配置 `MYSQL_LOCAL_BACKUP_*`、`GOODJOB_BACKUP_RETENTION_COUNT`。
 
 ---
